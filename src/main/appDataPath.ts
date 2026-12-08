@@ -59,7 +59,7 @@ export const getLegacyDataPath = (subDir?: string): string => {
  * @returns Whether migration is needed and the paths involved
  */
 export const checkMigrationNeeded = (
-  dbFileName: string = 'MQTTX.db',
+  dbFileName = 'MQTTX.db',
 ): {
   needed: boolean
   legacyPath?: string
@@ -67,6 +67,10 @@ export const checkMigrationNeeded = (
   legacyDbPath?: string
   newDbPath?: string
 } => {
+  if (app?.commandLine.hasSwitch('user-data-dir')) {
+    return { needed: false }
+  }
+
   const newPath = getUnifiedAppDataPath('MQTTX')
   const legacyPath = getLegacyDataPath('MQTTX')
 
@@ -105,7 +109,7 @@ export const checkMigrationNeeded = (
  * @returns Success status and error message if failed
  */
 export const migrateDataIfNeeded = async (
-  dbFileName: string = 'MQTTX.db',
+  dbFileName = 'MQTTX.db',
 ): Promise<{
   success: boolean
   migrated: boolean

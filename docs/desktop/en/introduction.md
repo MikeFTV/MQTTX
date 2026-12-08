@@ -1,25 +1,34 @@
 # Introduction
 
-[MQTTX](https://mqttx.app) is an open-source, cross-platform MQTT 5.0 desktop client initially developed by [EMQ](https://www.emqx.com/), which can run on macOS, Linux, and Windows.
+[MQTTX Desktop](https://mqttx.app) is an open-source MQTT 5.0 client from [EMQ](https://www.emqx.com/) for macOS, Windows, and Linux. Its chat-style interface supports multiple connections and subscriptions over TCP, TLS, and WebSocket, with MQTTX Agent for connection setup, messaging, and troubleshooting in natural language.
 
-The user interface (UI) of [MQTTX](https://mqttx.app) adopts a chat-based layout, simplifying operational logic. It enables users to establish multiple MQTT connections, thereby facilitating swift testing of `MQTT/MQTTS` connections, as well as message subscription and publication.
+Download the latest release from the [website](https://mqttx.app) or [GitHub](https://github.com/emqx/MQTTX), or build it from [source](https://github.com/emqx/MQTTX). Report problems and suggestions in [GitHub issues](https://github.com/emqx/MQTTX/issues); fork the project and submit a pull request to contribute.
 
-Before installing, we encourage you to visit our [website](https://mqttx.app) or [GitHub](https://github.com/emqx/MQTTX) to acquaint yourself with the latest version information. The latest updates are aimed at enhancing the user experience. If you're familiar with this project, you also have the option to directly clone the source code of [MQTTX](https://mqttx.app), and build and use it on your own terms. During usage, if you encounter any issues, please navigate to [GitHub issues](https://github.com/emqx/MQTTX/issues) to pose queries or share your thoughts. Alternatively, you can fork our project and submit your modifications as a Pull Request. We promise a thoughtful review and timely response.
+## Choose a client
+
+- [MQTTX Desktop](https://mqttx.app/docs): a graphical client for interactive debugging, message analysis, and the built-in MQTTX Agent. This guide covers the desktop app.
+- [MQTTX CLI](https://mqttx.app/docs/cli): a command-line client for publishing and subscribing, shell pipelines, automated tests, benchmarks, and IoT data simulation.
+- [MQTTX Web](https://mqttx.app/docs/web): a browser client that connects over WebSocket. Use the [online client](https://mqttx.app/web-client) or host it yourself with Docker.
 
 ## Preview
 
 ![mqttx-gif](/images/mqttx-gif.gif)
 
-## Main Features
+## Desktop Features
 
-- User-friendly, chat box for sending/receiving MQTT messages
-- Cross-platform, compatibility, runs on Windows, macOS, and Linux
-- Fully compliant with MQTT 5.0, 3.1.1 and 3.1
-- Customizable color schemes for different MQTT subscriptions
-- Supports one-way and two-way SSL/TLS authentication
-- Supports [MQTT over WebSockets](https://www.emqx.com/en/blog/connect-to-mqtt-broker-with-websocket)
-- Payload Format Conversion with support for Hex, Base64, JSON, and Plaintext
-- Custom scripts for MQTT Pub/Sub simulation
-- Comprehensive logging capabilities
-- Language support for English, Japanese, Simplified Chinese, Turkish, and Hungarian 🇨🇳 🇯🇵 🇺🇸 🇹🇷 🇭🇺
-- Toggle between Light/Dark/Night mode freely
+- Chat-style interface for sending and receiving MQTT messages
+- Runs on Windows, macOS, and Linux
+- Fully compliant with MQTT 5.0, 3.1.1, and 3.1
+- MQTT 5.0 user properties on connect, publish, and subscribe, plus SCRAM enhanced authentication
+- One-way and two-way SSL/TLS authentication
+- [MQTT over WebSockets](https://www.emqx.com/en/blog/connect-to-mqtt-broker-with-websocket)
+- [MQTTX Agent](/docs/agent) for operating MQTTX in natural language: it creates connections, subscribes and publishes, and calls your MCP tools
+- Payload formats: Plaintext, JSON, Base64, Hex, CBOR, and MsgPack, with Protobuf and Avro schemas
+- Automatic GZIP decompression of received messages, before payload decoding
+- Custom scripts and timed messages for MQTT pub/sub simulation
+- Viewer tools: Topic Tree, Dashboard, Traffic Monitor, and Payload Inspector
+- Customizable colors for subscriptions
+- Data backup and recovery in JSON, CSV, Excel, XML, and YAML
+- Comprehensive logging
+- Light, Dark, and Night themes
+- Available in English, Simplified Chinese, Japanese, Turkish, Hungarian, and Korean 🇺🇸 🇨🇳 🇯🇵 🇹🇷 🇭🇺 🇰🇷

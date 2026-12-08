@@ -117,6 +117,7 @@ declare global {
     autoScrollInterval: number
     multiTopics: boolean
     topicWhitespaceDetection: boolean
+    decompressGzip: boolean
     maxReconnectTimes: number
     showClientInfo: {
       [id: string]: boolean
@@ -134,6 +135,7 @@ declare global {
     willMessageVisible: boolean
     advancedVisible: boolean
     allConnections: ConnectionModel[] | []
+    showConnectionList: boolean
   }
 
   interface State {
@@ -173,6 +175,7 @@ declare global {
     rap?: boolean
     rh?: RetainHandling
     subscriptionIdentifier?: number | null
+    userProperties?: { [key: string]: string | string[] } | null
   }
 
   interface MessageModel {

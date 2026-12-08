@@ -23,7 +23,9 @@
                     <el-switch
                       size="mini"
                       v-model="MQTT5PropsForm.payloadFormatIndicator"
-                      active-color="#13ce66"
+                      :disabled="msgRecord.batch"
+                      :title="msgRecord.batch ? $t('connections.batchProcessingDisabled') : ''"
+                      active-color="var(--color-action-green)"
                       inactive-color="#A2A9B0"
                     ></el-switch>
                   </el-form-item>
@@ -83,18 +85,71 @@
     </div>
     <div class="publish-header">
       <div class="publish-metadata">
-        <el-select class="payload-select" size="mini" v-model="payloadType">
+        <el-select
+          class="payload-select"
+          size="mini"
+          :value="msgRecord.payloadType"
+          :title="msgRecord.batch ? $t('connections.batchFormatHint') : ''"
+          @change="handleTypeChange"
+        >
           <el-option-group :label="$t('connections.publishPayloadEncodedBy')">
-            <el-option v-for="(type, index) in payloadOptions" :key="index" :label="type" :value="type"> </el-option>
+            <el-option v-for="(type, index) in availablePayloadOptions" :key="index" :label="type" :value="type">
+            </el-option>
           </el-option-group>
         </el-select>
-        <el-select class="qos-select" size="mini" v-model="msgRecord.qos">
-          <el-option v-for="qos in [0, 1, 2]" :key="qos" :label="`QoS ${qos}`" :value="qos">
+        <el-select
+          class="qos-select"
+          size="mini"
+          v-model="msgRecord.qos"
+          :title="msgRecord.batch ? $t('connections.batchUnsupportedQos') : ''"
+        >
+          <el-option v-for="qos in batchQosOptions" :key="qos" :label="`QoS ${qos}`" :value="qos">
             <span style="float: left">{{ qos }}</span>
             <span style="float: right; color: #8492a6; margin-left: 12px">{{ $t(`connections.qos${qos}`) }}</span>
           </el-option>
         </el-select>
-        <el-checkbox class="retain-checkbox" v-model="msgRecord.retain" label="Retain" border size="mini"></el-checkbox>
+        <el-checkbox
+          class="retain-checkbox"
+          v-model="msgRecord.retain"
+          :disabled="batchRetainDisabled"
+          :title="batchRetainDisabled ? $t('connections.batchRetainDisabled') : ''"
+          label="Retain"
+          border
+          size="mini"
+        >
+          <el-tooltip
+            placement="top"
+            :open-delay="500"
+            :tabindex="-1"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            :content="batchRetainDisabled ? $t('connections.batchRetainDisabled') : 'Retain'"
+          >
+            <i class="toolbar-icon el-icon-collection-tag" aria-hidden="true"></i>
+          </el-tooltip>
+          <span class="toolbar-label">Retain</span>
+        </el-checkbox>
+        <el-checkbox
+          v-if="batchPublishEnabled"
+          class="batch-checkbox"
+          v-model="batchChecked"
+          :disabled="isMqtt31"
+          :title="isMqtt31 ? $t('connections.batchMqttVersion') : ''"
+          label="Batch"
+          border
+          size="mini"
+          @change="handleBatchToggle"
+        >
+          <el-tooltip
+            placement="top"
+            :open-delay="500"
+            :tabindex="-1"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            :content="isMqtt31 ? $t('connections.batchMqttVersion') : 'Batch'"
+          >
+            <i class="toolbar-icon el-icon-document-copy" aria-hidden="true"></i>
+          </el-tooltip>
+          <span class="toolbar-label">Batch</span>
+        </el-checkbox>
         <el-tooltip
           placement="top"
           :disabled="mqtt5PropsEnable"
@@ -112,15 +167,29 @@
               label="Meta"
               size="mini"
             >
-              Meta
+              <el-tooltip
+                placement="top"
+                :open-delay="500"
+                :tabindex="-1"
+                :disabled="!mqtt5PropsEnable"
+                :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+                content="Meta"
+              >
+                <i class="toolbar-icon el-icon-set-up" aria-hidden="true"></i>
+              </el-tooltip>
+              <span class="toolbar-label">Meta</span>
             </el-button>
           </el-badge>
         </el-tooltip>
         <el-dropdown class="actions-dropdown" placement="top" trigger="click" @command="handleActionCommand">
-          <el-button class="dropdown-btn actions-btn" type="outline" plain size="mini" icon="el-icon-caret-top">
+          <el-button class="dropdown-btn actions-btn" type="outline" plain size="mini" icon="el-icon-arrow-up">
           </el-button>
           <el-dropdown-menu class="connection-oper-item" slot="dropdown">
-            <el-dropdown-item command="clearRetainedMessage" :disabled="!clientConnected">
+            <el-dropdown-item
+              command="clearRetainedMessage"
+              :disabled="!clientConnected || batchClearRetainedDisabled"
+              :title="batchClearRetainedDisabled ? $t('connections.batchClearRetainedDisabled') : ''"
+            >
               <i class="iconfont icon-delete"></i>{{ $t('connections.clearRetainedMessage') }}
             </el-dropdown-item>
             <el-dropdown-item command="timedMessage" :disabled="!clientConnected || sendTimeId !== null">
@@ -136,7 +205,7 @@
             :effect="currentTheme !== 'light' ? 'light' : 'dark'"
           >
             <el-button
-              :disabled="historyIndex === 0 || historyIndex === -1"
+              :disabled="historyIndex === 0 || payloadsHistory.length === 0"
               size="mini"
               icon="el-icon-arrow-left"
               class="history-btn history-btn-left"
@@ -150,8 +219,7 @@
             :effect="currentTheme !== 'light' ? 'light' : 'dark'"
           >
             <el-button size="mini" class="history-btn history-btn-center" @click="back">
-              <span v-if="historyIndex === -1 || payloadsHistory.length === 0">0/0</span>
-              <span v-else>{{ historyIndex + 1 }}/{{ payloadsHistory.length }}</span>
+              <span>{{ historyIndex + 1 }}/{{ payloadsHistory.length }}</span>
             </el-button>
           </el-tooltip>
           <el-tooltip
@@ -170,7 +238,7 @@
           </el-tooltip>
         </div>
       </div>
-      <div :class="['topic-input-container', topicRequired ? 'required' : '']">
+      <div :class="['topic-input-container', topicRequired || batchTopicInvalid ? 'required' : '']">
         <el-input
           class="publish-topic-input"
           placeholder="Topic"
@@ -194,37 +262,55 @@
             :label="item.label"
             :value="item"
           >
-            <span style="float: left; width: 160px; overflow: hidden; text-overflow: ellipsis" :title="item.topic">{{
-              item.topic
-            }}</span>
-            <span style="color: #8492a6; font-size: 12px; margin-left: 4px">QoS:{{ item.qos }}</span>
-            <span style="float: right; color: #8492a6; font-size: 13px; margin-left: 4px">
-              retain:{{ item.retain ? '1' : '0' }}
-            </span>
+            <div class="header-option-content">
+              <span class="header-option-topic" :title="item.topic">{{ item.topic }}</span>
+              <span class="header-option-meta">QoS:{{ item.qos }}</span>
+              <span class="header-option-meta">retain:{{ item.retain ? '1' : '0' }}</span>
+              <span v-if="item.batch" class="header-option-meta">Batch</span>
+              <i
+                class="el-icon-close header-option-delete"
+                :title="$t('common.delete')"
+                @click.stop.prevent="handleDeleteHistoryHeader(item)"
+              ></i>
+            </div>
           </el-option>
         </el-select>
       </div>
     </div>
-    <div class="editor-container">
-      <div
-        class="publish-footer"
-        :style="{
-          height: `${editorHeight}px`,
-        }"
-      >
-        <Editor
-          ref="payloadEditor"
-          id="payload"
-          :lang="payloadLang"
-          v-model="msgRecord.payload"
-          :useShadows="true"
-          @enter-event="send"
-          @format="formatJsonValue"
-        />
+    <div class="publish-body" :style="{ height: `${editorHeight}px` }">
+      <div class="editor-container">
+        <div class="publish-footer">
+          <Editor
+            ref="payloadEditor"
+            id="payload"
+            :lang="payloadLang"
+            v-model="msgRecord.payload"
+            :useShadows="true"
+            @enter-event="send()"
+            @format="formatJsonValue"
+          />
+        </div>
+        <a
+          href="javascript:;"
+          :class="['send-btn', { 'is-disabled': msgRecord.batch && batchState.error }]"
+          :aria-disabled="Boolean(msgRecord.batch && batchState.error)"
+          @click="send()"
+        >
+          <i class="iconfont icon-send"></i>
+        </a>
       </div>
-      <a href="javascript:;" class="send-btn" @click="send">
-        <i class="iconfont icon-send"></i>
-      </a>
+      <div v-if="msgRecord.batch" class="batch-status" :class="{ invalid: batchState.error }" :title="batchError">
+        <template v-if="!batchInput.error">
+          {{
+            $tc('connections.batchStatus', batchState.count, {
+              count: batchState.count,
+              bytes: batchState.bytes,
+              max: batchLimits.maxBytes,
+            })
+          }}<span v-if="batchState.error"> · </span>
+        </template>
+        <span v-if="batchState.error">{{ batchError }}</span>
+      </div>
     </div>
     <div v-if="disabled" class="disabled-mask" @click.stop></div>
   </div>
@@ -238,12 +324,31 @@ import ClickOutside from 'vue-click-outside'
 import Editor from '@/components/Editor.vue'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import convertPayload from '@/utils/convertPayload'
+import { batchPayloadTypeOptions, payloadTypeOptions, payloadTypeToEditorLang } from '@/utils/payloadEncoder'
 import { getMessageId } from '@/utils/idGenerator'
 import _ from 'lodash'
 import validFormatJson from '@/utils/validFormatJson'
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
 import { emptyToNull } from '@/utils/handleString'
+import { prepareBatchPublish, formatBatchPublishError, inspectBatchLines } from '@/utils/batchPayload'
+import { setPublishMQTT5Properties } from '@/utils/mqtt5Properties'
+import { getMsgHeader } from '@/utils/historyRecordUtils'
+import { mqttVersionDict } from '@/utils/constant'
+import { hasMarker } from '@/utils/batchPublishing'
+
+const getDefaultMsgRecord = (): PushMessageModel => ({
+  topic: '',
+  qos: 0,
+  retain: false,
+  batch: false,
+  payload: JSON.stringify({ msg: 'hello' }, null, 2),
+  payloadType: 'JSON',
+})
+const getMsgPayload = ({ payload, payloadType }: HistoryMessagePayloadModel) => ({
+  payload,
+  payloadType: payloadType as PayloadType,
+})
 
 @Component({
   components: {
@@ -258,16 +363,148 @@ export default class MsgPublish extends Vue {
   @Prop({ required: true }) public editorHeight!: number
   @Prop({ default: false }) public disabled!: boolean
   @Prop({ default: false }) public mqtt5PropsEnable!: boolean
+  @Prop({ default: '5.0' }) public mqttVersion!: string
+  @Prop({ default: false }) public batchProcessingActive!: boolean
+  @Prop() public maximumPacketSize?: number
   @Prop({ default: false }) public clientConnected!: boolean
   @Prop({ default: null }) public sendTimeId!: number | null
 
   @Getter('currentTheme') private currentTheme!: Theme
+  @Getter('batchPublishEnabled') private batchPublishEnabled!: boolean
+  @Getter('batchMaxItems') private batchMaxItems!: number
+  @Getter('batchMaxBytes') private batchMaxBytes!: number
+
+  get availablePayloadOptions() {
+    return this.msgRecord.batch
+      ? this.payloadOptions.filter((type) => batchPayloadTypeOptions.includes(type))
+      : this.payloadOptions
+  }
+
+  get batchLimits() {
+    return { maxItems: this.batchMaxItems, maxBytes: this.batchMaxBytes }
+  }
+
+  get batchInput() {
+    return inspectBatchLines(this.msgRecord.payload, this.msgRecord.payloadType)
+  }
+
+  get batchState() {
+    return prepareBatchPublish(
+      this.msgRecord,
+      this.msgRecord.payloadType,
+      mqttVersionDict[this.mqttVersion] ?? 4,
+      this.mqtt5PropsEnable ? setPublishMQTT5Properties(this.MQTT5PropsSend) : undefined,
+      this.batchLimits,
+      this.maximumPacketSize,
+      this.batchInput,
+    )
+  }
+
+  get batchError() {
+    if (!this.msgRecord.batch) return ''
+    return formatBatchPublishError(this.batchState, this.batchLimits, this.maximumPacketSize, (key, values) =>
+      String(this.$t(key, values)),
+    )
+  }
+
+  get batchQosOptions(): QoS[] {
+    return this.msgRecord.batch ? [0, 1] : [0, 1, 2]
+  }
+
+  get batchTopicInvalid(): boolean {
+    return Boolean(
+      this.msgRecord.batch && ['BATCH_LOGICAL_TOPIC', 'INVALID_BATCH_TOPIC'].includes(this.batchState.error || ''),
+    )
+  }
+
+  get isMqtt31(): boolean {
+    return this.mqttVersion === '3.1'
+  }
+
+  get batchRetainDisabled(): boolean {
+    return Boolean(this.msgRecord.batch && this.mqttVersion === '3.1.1')
+  }
+
+  get batchClearRetainedDisabled(): boolean {
+    return Boolean(this.msgRecord.batch && this.mqttVersion !== '5.0')
+  }
+
+  // A writable value lets Element UI reset the native checkbox after cancel.
+  private batchChecked = false
+
+  private async handleBatchToggle(batch: boolean) {
+    if (!batch) {
+      this.msgRecord.batch = false
+      return
+    }
+    const changes: string[] = []
+    const settings: Partial<PushMessageModel> = {}
+    if (payloadTypeToEditorLang(this.msgRecord.payloadType) === 'json') {
+      changes.push(this.$t('connections.batchFormatChange', { format: this.msgRecord.payloadType }) as string)
+      settings.payloadType = 'Plaintext'
+    }
+    if (this.msgRecord.qos === 2) {
+      changes.push('QoS 2 → 1')
+      settings.qos = 1
+    }
+    if (this.mqttVersion === '3.1.1' && this.msgRecord.retain) {
+      changes.push(this.$t('connections.batchRetainChange') as string)
+      settings.retain = false
+    }
+    const clearPfi =
+      this.MQTT5PropsForm.payloadFormatIndicator === true || this.MQTT5PropsSend.payloadFormatIndicator === true
+    if (clearPfi) changes.push(this.$t('connections.batchPfiChange') as string)
+    if (this.batchProcessingActive) changes.push(this.$t('connections.batchProcessingChange') as string)
+    if (changes.length) {
+      try {
+        await this.$confirm(
+          this.$t('connections.batchSettingsConfirm', {
+            changes: changes.join(this.$t('connections.batchSettingsSeparator') as string),
+          }) as string,
+          this.$tc('common.warning'),
+          {
+            type: 'warning',
+            confirmButtonText: this.$t('connections.batchSettingsApply') as string,
+            cancelButtonText: this.$t('common.cancel') as string,
+          },
+        )
+      } catch {
+        this.batchChecked = false
+        return
+      }
+    }
+    Object.assign(this.msgRecord, settings)
+    if (clearPfi) {
+      this.$set(this.MQTT5PropsForm, 'payloadFormatIndicator', false)
+      this.$set(this.MQTT5PropsSend, 'payloadFormatIndicator', false)
+    }
+    this.msgRecord.batch = true
+  }
+
+  @Watch('batchPublishEnabled')
+  @Watch('msgRecord.batch')
+  @Watch('mqttVersion')
+  private handleBatchChange() {
+    if (!this.batchPublishEnabled && this.msgRecord.batch) this.$set(this.msgRecord, 'batch', false)
+    this.batchChecked = Boolean(this.msgRecord.batch)
+    this.$nextTick(this.handleLayout)
+    if (this.isMqtt31 && this.msgRecord.batch) {
+      this.$set(this.msgRecord, 'batch', false)
+      this.$message.warning(this.$t('connections.batchDisabledMqtt31') as string)
+    }
+    this.$emit('batchChange', Boolean(this.msgRecord.batch))
+  }
+
+  @Watch('batchProcessingActive')
+  private handleBatchProcessingChanged(active: boolean) {
+    if (active && this.msgRecord.batch) this.$message.info(this.$t('connections.batchProcessingDisabled') as string)
+  }
 
   private MQTT5PropsForm: PushPropertiesModel = {}
 
   private MQTT5PropsSend: PushPropertiesModel = {}
 
-  private showMetaCard: boolean = false
+  private showMetaCard = false
 
   private saveMetaLoading = false
 
@@ -297,53 +534,47 @@ export default class MsgPublish extends Vue {
     return {}
   }
 
-  private hasMqtt5Prop: boolean = false
+  private hasMqtt5Prop = false
 
   private headersHistory: HistoryMessageHeaderModel[] | [] = []
   private payloadsHistory: HistoryMessagePayloadModel[] | [] = []
-  private historyIndex: number = -1
-  private defaultMsgRecord: MessageModel = {
-    createAt: time.getNowDate(),
-    out: true,
-    qos: 0,
-    retain: false,
-    topic: '',
-    payload: JSON.stringify({ msg: 'hello' }, null, 2),
-  }
-  public msgRecord: MessageModel = _.cloneDeep(this.defaultMsgRecord)
-  private headerValue: HistoryMessageHeaderModel = {
-    qos: this.msgRecord.qos,
-    retain: this.msgRecord.retain,
-    topic: this.msgRecord.topic,
-  }
-  private payloadLang = 'json'
-  private payloadType: PayloadType = 'JSON'
-  private payloadOptions: PayloadType[] = ['Plaintext', 'JSON', 'Base64', 'Hex', 'CBOR', 'MsgPack']
+  // -1 means the editor shows the connection's saved publish area rather than a history entry.
+  private historyIndex = -1
+  private msgRecord: PushMessageModel = getDefaultMsgRecord()
+  private connectionId = ''
+  // The last message read from or written to the database, used to skip unchanged saves.
+  private savedMsgRecord: PushMessageModel = { ...this.msgRecord }
+  private saveMsgRecordLater = _.debounce(this.saveMsgRecord, 500)
+  private headerValue: HistoryMessageHeaderModel = getMsgHeader(this.msgRecord)
+  private payloadOptions: PayloadType[] = payloadTypeOptions
 
   @Watch('editorHeight')
+  @Watch('batchError')
   private handleHeightChanged() {
-    this.handleLayout()
+    this.$nextTick(this.handleLayout)
   }
-  @Watch('payloadType')
-  private handleTypeChange(val: PayloadType, oldVal: PayloadType) {
-    const { payload } = this.msgRecord
-    if (['CBOR', 'JSON', 'MsgPack'].includes(val)) {
-      this.payloadLang = 'json'
-    } else {
-      this.payloadLang = 'plaintext'
-    }
-    if (payload === '') {
+  @Watch('msgRecord', { deep: true })
+  private handleMsgRecordChange() {
+    this.saveMsgRecordLater()
+  }
+
+  get payloadLang() {
+    return payloadTypeToEditorLang(this.msgRecord.payloadType)
+  }
+
+  // Restored messages and history entries keep their text; only a user format change converts it.
+  private async handleTypeChange(type: PayloadType) {
+    const { payload, payloadType } = this.msgRecord
+    if (this.msgRecord.batch) {
+      this.msgRecord.payloadType = type
       return
     }
-    convertPayload(payload.toString(), val, oldVal)
-      .then((res) => {
-        this.msgRecord.payload = res
-      })
-      .catch((error: Error) => {
-        const errorMsg = error.toString()
-        this.$message.error(errorMsg)
-        this.payloadType = oldVal
-      })
+    try {
+      this.msgRecord.payload = payload && (await convertPayload(payload, type, payloadType))
+      this.msgRecord.payloadType = type
+    } catch (error) {
+      this.$message.error((error as Error).toString())
+    }
   }
   @Watch('disabled', { immediate: true, deep: true })
   private handleDisabledChange(val: boolean) {
@@ -351,11 +582,21 @@ export default class MsgPublish extends Vue {
       ipcRenderer.removeAllListeners('sendPayload')
     }
   }
-  @Watch('historyIndex', { immediate: true, deep: true })
-  private handleHistoryIndexChange(val: number, lastval: number) {
-    if (lastval !== val && val >= 0 && val < this.payloadsHistory.length) {
-      this.msgRecord = Object.assign(this.msgRecord, this.payloadsHistory[val])
-      this.payloadType = this.payloadsHistory[val].payloadType as PayloadType
+  private selectHistory(index: number) {
+    const item = this.payloadsHistory[index]
+    if (item) {
+      this.historyIndex = index
+      Object.assign(this.msgRecord, getMsgPayload(item))
+    }
+  }
+
+  private saveMsgRecord() {
+    this.saveMsgRecordLater.cancel()
+    // Skipping unchanged messages also keeps another window's newer edit for the same connection.
+    if (this.connectionId && !_.isEqual(this.msgRecord, this.savedMsgRecord)) {
+      this.savedMsgRecord = { ...this.msgRecord }
+      const { connectionService } = useServices()
+      connectionService.updatePushMessage(this.connectionId, this.savedMsgRecord)
     }
   }
 
@@ -372,6 +613,9 @@ export default class MsgPublish extends Vue {
    */
   @Watch('$route.params.id', { immediate: true, deep: true })
   private async handleIdChanged(to: string, from: string) {
+    this.saveMsgRecord()
+    this.connectionId = to && to !== '0' ? to : ''
+    this.loadData()
     const editorRef = this.$refs.payloadEditor as Editor
     if (to && from === '0' && to !== '0') {
       // Initialize the editor when the route jumps from the creation page
@@ -392,9 +636,20 @@ export default class MsgPublish extends Vue {
 
   private handleHeaderChange(val: HistoryMessageHeaderModel) {
     if (val) {
-      const { retain, topic, qos } = val
-      Object.assign(this.msgRecord, { retain, topic, qos })
+      Object.assign(this.msgRecord, getMsgHeader(val))
     }
+  }
+
+  private async handleDeleteHistoryHeader(item: HistoryMessageHeaderModel) {
+    if (!item.id) {
+      return
+    }
+    const { historyMessageHeaderService } = useServices()
+    await historyMessageHeaderService.delete(item.id)
+    if (this.headerValue && this.headerValue.id === item.id) {
+      this.headerValue = getMsgHeader(this.msgRecord)
+    }
+    await this.loadHistoryData()
   }
 
   /**
@@ -420,10 +675,19 @@ export default class MsgPublish extends Vue {
     return await connectionService.addPushProp(props, this.$route.params.id)
   }
 
-  private async send() {
-    this.msgRecord.id = getMessageId()
-    this.msgRecord.createAt = time.getNowDate()
-    this.mqtt5PropsEnable && (this.msgRecord.properties = this.MQTT5PropsSend)
+  private async send(
+    snapshot = { ...this.msgRecord, properties: this.mqtt5PropsEnable ? this.MQTT5PropsSend : undefined },
+  ) {
+    if (snapshot.batch && this.batchState.error) return
+    const { payloadType, properties, ...record } = snapshot
+    const message: MessageModel = {
+      ...record,
+      id: getMessageId(),
+      createAt: time.getNowDate(),
+      out: true,
+      batch: Boolean(record.batch),
+      properties: _.cloneDeep(properties),
+    }
     if (!this.clientConnected) {
       this.$notify({
         title: this.$tc('connections.notConnect'),
@@ -434,7 +698,7 @@ export default class MsgPublish extends Vue {
       })
       return
     }
-    if (!this.msgRecord.topic && !this.msgRecord?.properties?.topicAlias) {
+    if (!message.topic && !message.properties?.topicAlias) {
       this.topicRequired = true
       this.$notify({
         title: this.$tc('connections.topicRequired'),
@@ -445,7 +709,7 @@ export default class MsgPublish extends Vue {
       })
       return
     }
-    if (this.msgRecord.topic.includes('+') || this.msgRecord.topic.includes('#')) {
+    if (message.topic.includes('+') || message.topic.includes('#')) {
       this.$notify({
         title: this.$tc('connections.topicCannotContain'),
         message: '',
@@ -455,7 +719,15 @@ export default class MsgPublish extends Vue {
       })
       return
     }
-    this.$emit('handleSend', this.msgRecord, this.payloadType, this.loadHistoryData)
+    // The sent payload becomes the latest history entry.
+    this.$emit(
+      'handleSend',
+      message,
+      payloadType,
+      () => this.loadHistoryData(true),
+      undefined,
+      message.batch ? this.batchInput : undefined,
+    )
   }
 
   private handleInputFocus() {
@@ -480,39 +752,55 @@ export default class MsgPublish extends Vue {
     editorRef.editorLayout()
   }
 
-  private async loadHistoryData(isNewPayload?: boolean, isLoadData?: boolean) {
-    const { historyMessageHeaderService, historyMessagePayloadService } = useServices()
-    const headersHistory = (await historyMessageHeaderService.getAll()) ?? []
-    const payloadsHistory = (await historyMessagePayloadService.getAll()) ?? []
-    const historyMsg = payloadsHistory[payloadsHistory.length - 1]
-    if (historyMsg && isLoadData) {
-      this.payloadType = historyMsg.payloadType as PayloadType
+  /**
+   * A connection opens with its saved publish area, or otherwise with its latest sent message.
+   */
+  private async loadData() {
+    const connectionId = this.connectionId
+    const { connectionService } = useServices()
+    const [saved] = await Promise.all([
+      connectionId ? connectionService.getPushMessage(connectionId) : undefined,
+      this.loadHistoryData(),
+    ])
+    if (connectionId !== this.connectionId) return
+    const header = _.last(this.headersHistory)
+    const payload = _.last(this.payloadsHistory)
+    this.msgRecord = saved
+      ? { ...saved, batch: Boolean(saved.batch) }
+      : {
+          ...getDefaultMsgRecord(),
+          ...(header && getMsgHeader(header)),
+          ...(payload && getMsgPayload(payload)),
+        }
+    this.savedMsgRecord = { ...this.msgRecord }
+    this.historyIndex = saved || !payload ? -1 : this.payloadsHistory.length - 1
+    this.headerValue = getMsgHeader(this.msgRecord)
+  }
+
+  private async loadHistoryData(selectLatest?: boolean) {
+    const connectionId = this.connectionId
+    if (!connectionId) {
+      this.headersHistory = []
+      this.payloadsHistory = []
+      return
     }
-    this.headersHistory = headersHistory
-    this.payloadsHistory = payloadsHistory
-    if (isNewPayload) {
+    const { historyMessageHeaderService, historyMessagePayloadService } = useServices()
+    const [headersHistory, payloadsHistory] = await Promise.all([
+      historyMessageHeaderService.getAll(connectionId),
+      historyMessagePayloadService.getAll(connectionId),
+    ])
+    if (connectionId !== this.connectionId) return
+    this.headersHistory = headersHistory ?? []
+    this.payloadsHistory = payloadsHistory ?? []
+    if (selectLatest) {
       this.historyIndex = this.payloadsHistory.length - 1
     }
   }
 
-  private async loadData() {
-    await this.loadHistoryData(false, true)
-    this.historyIndex = this.payloadsHistory.length - 1
-    Object.assign(
-      this.msgRecord,
-      this.defaultMsgRecord,
-      this.headersHistory[this.headersHistory.length - 1],
-      this.payloadsHistory[this.payloadsHistory.length - 1],
-    )
-    const headersHistoryIndex = this.payloadsHistory[this.historyIndex]
-    if (headersHistoryIndex) {
-      this.payloadType = headersHistoryIndex.payloadType as PayloadType
-    }
-    this.loadProperties()
-  }
-
   private async loadProperties() {
     this.MQTT5PropsForm = {}
+    this.MQTT5PropsSend = {}
+    this.hasMqtt5Prop = false
     if (this.mqtt5PropsEnable) {
       const { connectionService } = useServices()
       const pushProps = await connectionService.getPushProp(this.$route.params.id)
@@ -520,13 +808,18 @@ export default class MsgPublish extends Vue {
         this.MQTT5PropsForm = pushProps
         this.MQTT5PropsSend = _.cloneDeep(this.MQTT5PropsForm)
         this.hasMqtt5Prop = this.getHasMqtt5PropState()
+        this.handleBatchChange()
       }
     }
   }
 
   private formatJsonValue() {
+    if (this.msgRecord.batch) {
+      this.$message.info(this.$t('connections.batchBeautifySkipped') as string)
+      return
+    }
     try {
-      let jsonValue: string | undefined = validFormatJson(this.msgRecord.payload.toString())
+      let jsonValue: string | undefined = validFormatJson(this.msgRecord.payload)
       if (jsonValue) {
         this.msgRecord.payload = jsonValue
       }
@@ -536,16 +829,15 @@ export default class MsgPublish extends Vue {
   }
 
   private decrease() {
-    this.historyIndex = this.historyIndex - 1 >= 0 ? this.historyIndex - 1 : 0
+    this.selectHistory(this.historyIndex === -1 ? this.payloadsHistory.length - 1 : this.historyIndex - 1)
   }
 
   private back() {
-    this.historyIndex = this.payloadsHistory.length - 1
+    this.selectHistory(this.payloadsHistory.length - 1)
   }
 
   private increase() {
-    this.historyIndex =
-      this.historyIndex + 1 <= this.payloadsHistory.length - 1 ? this.historyIndex + 1 : this.payloadsHistory.length - 1
+    this.selectHistory(this.historyIndex + 1)
   }
 
   private handleClickOutSide() {
@@ -561,8 +853,12 @@ export default class MsgPublish extends Vue {
   }
 
   private onClearRetainedMsgPublish() {
+    if (this.batchClearRetainedDisabled) return
+    const clearsBatch = this.msgRecord.batch || hasMarker(this.MQTT5PropsSend.userProperties)
     this.$confirm(
-      `${this.$tc('connections.clearRetainedMessageConfirm')} "${this.msgRecord.topic}"`,
+      `${this.$tc(
+        clearsBatch ? 'connections.batchClearRetainedConfirm' : 'connections.clearRetainedMessageConfirm',
+      )} "${this.msgRecord.topic}"`,
       this.$tc('common.warning'),
       {
         type: 'warning',
@@ -571,18 +867,20 @@ export default class MsgPublish extends Vue {
       .then(() => {
         this.msgRecord.payload = ''
         this.msgRecord.retain = true
-        this.send()
+        const properties = this.mqtt5PropsEnable ? _.cloneDeep(this.MQTT5PropsSend) : undefined
+        if (properties?.userProperties) {
+          delete properties.userProperties['batch-format']
+          delete properties.userProperties['batch-size']
+        }
+        this.send({ ...this.msgRecord, batch: false, properties })
       })
       .catch(() => {
         // The user canceled the action
       })
   }
 
-  private created() {
-    this.loadData()
-  }
-
   private mounted() {
+    window.addEventListener('beforeunload', this.saveMsgRecord)
     ipcRenderer.on('insertCodeToEditor', (event: IpcRendererEvent, code: string) => {
       if (code) {
         this.msgRecord.payload = code
@@ -592,6 +890,8 @@ export default class MsgPublish extends Vue {
   }
 
   private beforeDestroy() {
+    this.saveMsgRecord()
+    window.removeEventListener('beforeunload', this.saveMsgRecord)
     ipcRenderer.removeAllListeners('sendPayload')
     ipcRenderer.removeAllListeners('insertCodeToEditor')
   }
@@ -686,11 +986,22 @@ export default class MsgPublish extends Vue {
       @include topic-input__inner;
     }
   }
+  .publish-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    .editor-container {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+  }
   .editor-container {
     padding: 0 6px;
     display: flex;
     justify-content: space-around;
     .publish-footer {
+      height: 100%;
       width: 100%;
       flex: 1 1 auto;
     }
@@ -707,19 +1018,26 @@ export default class MsgPublish extends Vue {
       line-height: 29px;
       .icon-send {
         font-size: 16px;
-        color: var(--color-text-active);
+        color: var(--color-action-foreground);
       }
       &:active {
         box-shadow: none;
       }
+      &.is-disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
     }
   }
   .publish-metadata {
+    container-type: inline-size;
+    container-name: publish-toolbar;
     background: var(--color-bg-normal);
     padding: 0 13px;
     margin-top: 6px;
     margin-bottom: 2px;
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     .el-input__inner {
@@ -731,13 +1049,16 @@ export default class MsgPublish extends Vue {
     }
     .payload-select {
       width: 88px;
+      flex-shrink: 0;
       margin-right: 4px;
     }
     .qos-select {
       width: 76px;
+      flex-shrink: 0;
       margin-right: 4px;
     }
-    .retain-checkbox {
+    .retain-checkbox,
+    .batch-checkbox {
       margin-right: 4px;
       .el-checkbox__input {
         line-height: 1px;
@@ -745,6 +1066,9 @@ export default class MsgPublish extends Vue {
       .el-checkbox__label {
         padding-left: 8px;
       }
+    }
+    .el-checkbox.is-bordered + .el-checkbox.is-bordered {
+      margin-left: 0;
     }
     .dropdown-btn {
       margin-right: 4px;
@@ -779,47 +1103,101 @@ export default class MsgPublish extends Vue {
     }
     .history-button-group {
       margin-left: auto;
-      display: flex;
-      gap: 3px;
-
-      .history-btn {
+      @include history-button-group;
+    }
+    .toolbar-icon {
+      display: none;
+    }
+    @container publish-toolbar (max-width: 527px) {
+      .el-badge.item,
+      .actions-dropdown {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
         height: 28px;
-        padding: 0;
-        border: none;
-        border-radius: 8px;
-        margin: 0;
-        background-color: transparent;
-        min-width: unset;
-
-        &.history-btn-left {
-          width: 18px;
-          font-size: 13px;
-        }
-
-        &.history-btn-center {
-          min-width: 24px;
-          font-size: 13px;
-          color: var(--color-text-default);
-
-          &:hover {
-            background-color: var(--color-bg-hover);
-          }
-        }
-
-        &.history-btn-right {
-          width: 18px;
-          font-size: 13px;
-        }
-
-        &:hover:not(.is-disabled) {
-          background-color: var(--color-bg-hover);
-        }
-
-        &.is-disabled {
-          background-color: transparent;
-          color: var(--color-text-historybtn_disabled);
-        }
+        line-height: 1;
       }
+      .el-checkbox.retain-checkbox,
+      .el-checkbox.batch-checkbox,
+      .el-badge.item .dropdown-btn,
+      .actions-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        box-sizing: border-box;
+        width: 28px;
+        height: 28px;
+        border-width: 1px;
+        padding: 0;
+        line-height: 1;
+      }
+      .el-checkbox .el-checkbox__input {
+        display: none;
+      }
+      .el-checkbox .el-checkbox__label,
+      .dropdown-btn > span {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+        padding: 0;
+        margin: 0;
+        line-height: 1;
+      }
+      .actions-btn {
+        margin-right: 0;
+      }
+      .el-checkbox.is-checked:not(.is-disabled) .toolbar-icon {
+        color: var(--color-main-green);
+      }
+      .el-checkbox.is-disabled .toolbar-icon {
+        color: var(--color-text-historybtn_disabled);
+      }
+      .toolbar-icon,
+      .actions-btn > i {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+        font-size: 14px;
+        line-height: 1;
+      }
+      .toolbar-label {
+        // Keep the control's accessible name while only its icon is visible.
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+    }
+  }
+  .batch-status {
+    flex-shrink: 0;
+    height: 24px;
+    line-height: 24px;
+    padding: 0 48px 0 16px;
+    color: var(--color-text-tips);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    &.invalid {
+      height: auto;
+      max-height: 50%;
+      box-sizing: border-box;
+      padding-top: 3px;
+      padding-bottom: 3px;
+      line-height: 18px;
+      overflow: auto;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      color: var(--color-minor-red);
     }
   }
   .disabled-mask {
@@ -834,9 +1212,47 @@ export default class MsgPublish extends Vue {
   }
 }
 .el-select-dropdown.el-popper.header-select--popper {
-  max-width: 300px;
+  max-width: 360px;
   .el-select-dropdown__empty {
     width: 80px;
+  }
+  .header-option-content {
+    display: flex;
+    align-items: center;
+  }
+  .header-option-topic {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    unicode-bidi: plaintext;
+    text-align: left;
+  }
+  .header-option-meta {
+    flex-shrink: 0;
+    margin-left: 8px;
+    color: #8492a6;
+    font-size: 12px;
+  }
+  .header-option-delete {
+    flex-shrink: 0;
+    margin-left: 8px;
+    margin-right: -10px;
+    color: #8492a6;
+    font-size: 14px;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+    &:hover {
+      color: var(--color-minor-red);
+    }
+  }
+  .el-select-dropdown__item:hover .header-option-delete {
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 </style>

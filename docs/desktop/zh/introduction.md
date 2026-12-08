@@ -1,25 +1,34 @@
-# Introduction
+# 简介
 
-[MQTTX](https://mqttx.app) is an open-source, cross-platform MQTT 5.0 desktop client initially developed by [EMQ](https://www.emqx.com/), which can run on macOS, Linux, and Windows.
+[MQTTX Desktop](https://mqttx.app/zh) 是 [EMQ](https://www.emqx.com/zh) 开源的 MQTT 5.0 桌面客户端，支持 macOS、Windows 和 Linux。它采用聊天式界面，通过 TCP、TLS 和 WebSocket 管理多个连接与订阅，并内置 MQTTX Agent，可用自然语言创建连接、收发消息和排查问题。
 
-The user interface (UI) of [MQTTX](https://mqttx.app) adopts a chat-based layout, simplifying operational logic. It enables users to establish multiple MQTT connections, thereby facilitating swift testing of `MQTT/MQTTS` connections, as well as message subscription and publication.
+从[官网](https://mqttx.app/zh)或 [GitHub](https://github.com/emqx/MQTTX) 下载最新版本，也可以从[源码](https://github.com/emqx/MQTTX)构建。问题和建议请提交 [GitHub issue](https://github.com/emqx/MQTTX/issues)；欢迎 Fork 项目并提交 Pull Request。
 
-Before installing, we encourage you to visit our [website](https://mqttx.app) or [GitHub](https://github.com/emqx/MQTTX) to acquaint yourself with the latest version information. The latest updates are aimed at enhancing the user experience. If you're familiar with this project, you also have the option to directly clone the source code of [MQTTX](https://mqttx.app), and build and use it on your own terms. During usage, if you encounter any issues, please navigate to [GitHub issues](https://github.com/emqx/MQTTX/issues) to pose queries or share your thoughts. Alternatively, you can fork our project and submit your modifications as a Pull Request. We promise a thoughtful review and timely response.
+## 选择客户端
 
-## Preview
+- [MQTTX Desktop](https://mqttx.app/zh/docs)：用于图形化调试、消息分析，并内置 MQTTX Agent。本篇指南介绍桌面版。
+- [MQTTX CLI](https://mqttx.app/zh/docs/cli)：用于命令行收发消息、Shell 管道、自动化测试、压测和物联网数据模拟。
+- [MQTTX Web](https://mqttx.app/zh/docs/web)：在浏览器中通过 WebSocket 连接 MQTT。可以直接使用[在线客户端](https://mqttx.app/web-client)，也可以用 Docker 自行部署。
+
+## 预览
 
 ![mqttx-gif](/images/mqttx-gif.gif)
 
-## Main Features
+## 桌面版功能
 
-- User-friendly, chat box for sending/receiving MQTT messages
-- Cross-platform, compatibility, runs on Windows, macOS, and Linux
-- Fully compliant with MQTT 5.0, 3.1.1 and 3.1
-- Customizable color schemes for different MQTT subscriptions
-- Supports one-way and two-way SSL/TLS authentication
-- Supports [MQTT over WebSockets](https://www.emqx.com/en/blog/connect-to-mqtt-broker-with-websocket)
-- Payload Format Conversion with support for Hex, Base64, JSON, and Plaintext
-- Custom scripts for MQTT Pub/Sub simulation
-- Comprehensive logging capabilities
-- Language support for English, Japanese, Simplified Chinese, Turkish, and Hungarian 🇨🇳 🇯🇵 🇺🇸 🇹🇷 🇭🇺
-- Toggle between Light/Dark/Night mode freely
+- 采用聊天界面设计，收发 MQTT 消息简单直观
+- 支持在 Windows、macOS 和 Linux 上运行
+- 100% 兼容 MQTT v5.0、v3.1.1 和 v3.1 协议
+- 支持 MQTT 5.0 连接、发布和订阅时的用户属性，以及 SCRAM 增强认证
+- 支持单向和双向 SSL/TLS 认证
+- 支持[通过 WebSocket 连接 MQTT 服务器](https://www.emqx.com/zh/blog/connect-to-mqtt-broker-with-websocket)
+- [MQTTX Agent](/zh/docs/agent)：用自然语言操作 MQTTX，自动创建连接、订阅和发布消息，并调用 MCP 工具
+- 支持 Plaintext、JSON、Base64、Hex、CBOR 和 MsgPack 等 Payload 格式，并支持 Protobuf 和 Avro 编解码
+- 自动解压接收到的 GZIP 消息，然后再进行 Payload 解码
+- 支持自定义脚本和定时消息，模拟 MQTT 发布/订阅测试
+- 视图器工具：主题树、仪表盘、流量监控和消息体查看器
+- 订阅的 MQTT 主题支持自定义颜色标签
+- 支持以 JSON、CSV、Excel、XML 和 YAML 格式备份和恢复数据
+- 提供完整的日志记录功能
+- 自由切换 Light、Dark、Night 三种主题模式
+- 多语言支持：简体中文、英语、日语、土耳其语、匈牙利语及韩语 🇨🇳 🇺🇸 🇯🇵 🇹🇷 🇭🇺 🇰🇷

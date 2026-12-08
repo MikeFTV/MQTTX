@@ -7,16 +7,17 @@ import HistoryMessageHeaderEntity from '../models/HistoryMessageHeaderEntity'
 @Service()
 export default class HistoryMessageHeaderService {
   constructor(
-    // @ts-ignore
+    // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(HistoryMessageHeaderEntity)
     private messageRepository: Repository<HistoryMessageHeaderEntity>,
   ) {}
 
-  public static MAX_REMAIN_COUNT: number = 10
+  public static MAX_REMAIN_COUNT = 10
 
-  public async getAll(): Promise<HistoryMessageHeaderModel[] | undefined> {
+  public async getAll(connectionId: string): Promise<HistoryMessageHeaderModel[] | undefined> {
     const query: HistoryMessageHeaderEntity[] | undefined = await this.messageRepository
       .createQueryBuilder('pld')
+      .where('pld.connectionId = :connectionId', { connectionId })
       .addOrderBy('createAt', 'ASC')
       .getMany()
     if (!query) {
@@ -43,6 +44,7 @@ export default class HistoryMessageHeaderService {
 
   public async create(data: HistoryMessageHeaderModel): Promise<HistoryMessageHeaderModel | undefined> {
     const query: [HistoryMessageHeaderEntity[], number] = await this.messageRepository.findAndCount({
+      where: { connectionId: data.connectionId },
       order: {
         createAt: 'ASC',
       },

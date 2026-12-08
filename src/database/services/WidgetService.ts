@@ -7,7 +7,7 @@ import time from '@/utils/time'
 @Service()
 export default class WidgetService {
   constructor(
-    // @ts-ignore
+    // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(WidgetEntity)
     private widgetRepository: Repository<WidgetEntity>,
   ) {}
@@ -88,16 +88,6 @@ export default class WidgetService {
     qb.orderBy('wg.dashboardId', 'ASC').addOrderBy('wg.y', 'ASC').addOrderBy('wg.x', 'ASC')
     const entities = await qb.getMany()
     return entities.map((e) => WidgetService.entityToModel(e))
-  }
-
-  /**
-   * Retrieves all widgets for a dashboard, or all widgets if no dashboardId is provided.
-   * This is an alias for getAll.
-   * @param dashboardId - (Optional) The dashboard ID to filter widgets.
-   * @returns An array of WidgetModels.
-   */
-  public async cascadeGetAll(dashboardId?: string): Promise<WidgetModel[]> {
-    return this.getAll(dashboardId)
   }
 
   /**

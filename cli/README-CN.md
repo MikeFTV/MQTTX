@@ -1,4 +1,8 @@
-<img src="https://raw.githubusercontent.com/emqx/MQTTX/main/assets/mqttx-logo.png" width="480" alt="MQTTX Logo" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/emqx/MQTTX/main/assets/mqttx-logo-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/emqx/MQTTX/main/assets/mqttx-logo.png" />
+  <img src="https://raw.githubusercontent.com/emqx/MQTTX/main/assets/mqttx-logo.png" width="480" alt="MQTTX Logo" />
+</picture>
 
 # MQTTX 命令行工具
 
@@ -30,73 +34,72 @@
 
 ## 安装
 
-### macOS
+使用安装脚本安装 MQTTX CLI：
 
-下载二进制文件并快速安装最新的 MQTTX CLI 稳定版到 macOS 系统上。
-
-> **注意**：请注意区分当前系统环境的 CPU 架构
-
-#### Intel Chip
+macOS / Linux：
 
 ```shell
-curl -LO https://www.emqx.com/zh/downloads/MQTTX/v1.9.3/mqttx-cli-macos-x64
-sudo install ./mqttx-cli-macos-x64 /usr/local/bin/mqttx
+curl -fsSL https://emqx.sh/mqttx | sh
 ```
 
-#### Apple Silicon
+Windows（PowerShell）：
 
-```shell
-curl -LO https://www.emqx.com/zh/downloads/MQTTX/v1.9.3/mqttx-cli-macos-arm64
-sudo install ./mqttx-cli-macos-arm64 /usr/local/bin/mqttx
+```powershell
+irm https://emqx.sh/mqttx.ps1 | iex
 ```
 
-#### Homebrew
+从 [MQTTX 下载页面](https://mqttx.app/zh/downloads)选择已发布的 MQTTX CLI 版本，并按操作系统和 CPU 架构下载安装。完整安装步骤请参阅 [CLI 安装文档](https://mqttx.app/zh/docs/cli/downloading-and-installation)。
+
+macOS 用户也可以使用 Homebrew：
 
 ```shell
 brew install emqx/mqttx/mqttx-cli
 ```
 
-### Linux
-
-下载二进制文件并快速安装最新的 MQTTX CLI 稳定版到 Linux 系统上。
-
-> **注意**：请注意区分当前系统环境的 CPU 架构
-
-#### x86-64
+使用 npm 安装前，请检查已发布版本要求的 Node.js 范围，确认本机环境兼容；独立二进制文件自带运行环境：
 
 ```shell
-curl -LO https://www.emqx.com/zh/downloads/MQTTX/v1.9.3/mqttx-cli-linux-x64
-sudo install ./mqttx-cli-linux-x64 /usr/local/bin/mqttx
-```
-
-#### ARM64
-
-```shell
-curl -LO https://www.emqx.com/zh/downloads/MQTTX/v1.9.3/mqttx-cli-linux-arm64
-sudo install ./mqttx-cli-linux-arm64 /usr/local/bin/mqttx
-```
-
-### Windows
-
-Windows 用户请到 MQTTX 的[发布页面](https://github.com/emqx/MQTTX/releases)内，找到对应的系统架构的 `exe` 包，手动下载后使用
-
-### NPM
-
-```shell
+npm view mqttx-cli@latest version engines --json
 npm install mqttx-cli -g
 ```
 
-### Docker
+也可以使用 Docker：
 
 ```shell
-docker pull emqx/mqttx-cli
-
 docker run -it --rm emqx/mqttx-cli
 ```
 
-### 其它平台
+安装后检查版本：
 
-从 MQTTX 的[发布页面](https://github.com/emqx/MQTTX/releases)内，下载对应的二进制文件。
+```shell
+mqttx --version
+```
+
+从 v1.13.3 起，可运行 `mqttx update`，就地更新现有的独立二进制、npm 或 Homebrew 安装。
+
+## AI Agent 支持
+
+### 安装或更新 MQTTX CLI
+
+[INSTALL.md](https://github.com/emqx/MQTTX/blob/main/INSTALL.md) 提供面向 agent 的安装与更新步骤，包括环境检测、安装渠道选择和版本验证。可以将下面的提示词交给 agent：
+
+> 读取 https://raw.githubusercontent.com/emqx/MQTTX/main/INSTALL.md，按照其中的步骤为当前环境安装或更新 MQTTX CLI，并验证命令路径和版本。
+
+### 使用 MQTTX CLI skill
+
+[mqttx-cli skill](https://github.com/emqx/MQTTX/blob/main/skills/mqttx-cli/SKILL.md) 帮助 agent 使用 MQTTX CLI 完成连接检查、消息收发、MQTT 5 功能验证、TLS/认证、编解码、压测、数据模拟和故障排查。
+
+通过 [Skills CLI](https://github.com/vercel-labs/skills) 安装：
+
+```shell
+npx skills add emqx/MQTTX --skill mqttx-cli
+```
+
+从本地源码安装时，在仓库根目录运行 `npx skills add . --skill mqttx-cli`。也可以将整个 `skills/mqttx-cli` 目录（包括 `references`）复制到 agent 支持的技能目录，或让 agent 直接读取其中的 `SKILL.md`。
+
+安装后，可以这样描述任务：
+
+> 使用 mqttx-cli skill，验证本地 127.0.0.1:1883 broker 的消息收发。使用 mqttx-test/ 下的唯一 topic，在 15 秒内结束检查，并报告结果。
 
 ## 使用
 
@@ -180,42 +183,42 @@ mqttx conn --help
 
 | 参数                                             | 描述                                                                                       |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| -V, --mqtt-version <5.0/3.1.1/3.1>                 | MQTT 版本，默认为 5                                                                        |
-| -h, --hostname <HOST>                            | MQTT Broker 的 Host 地址，默认为 localhost                                                 |
-| -p, --port <PORT>                                | MQTT Broker 的端口号                                                                       |
-| -i, --client-id <ID>                             | 客户端 ID                                                                                  |
-| --no-clean                                       | 取消 clean session 标志位，默认为 true                                                     |
-| -k, --keepalive <SEC>                            | MQTT 的 Keep Alive，默认为 30                                                              |
-| -u, --username <USER>                            | 连接到 MQTT Broker 的用户名                                                                |
-| -P, --password <PASS>                            | 连接到 MQTT Broker 的密码                                                                  |
-| -l, --protocol <PROTO>                           | 连接时的协议，支持 mqtt、mqtts、ws、wss，默认为 mqtt                                       |
-| --path <PATH>                                    | websocket 的路径，默认为 /mqtt                                                             |
-| --key <PATH>                                     | key 文件的路径                                                                             |
-| --cert <PATH>                                    | cert 文件的路径                                                                            |
-| --ca                                             | ca 证书的文件路径                                                                          |
+| -V, --mqtt-version \<5.0/3.1.1/3.1\>                 | MQTT 版本，默认为 5                                                                        |
+| -h, --hostname \<HOST\>                            | MQTT Broker 的 Host 地址，默认为 localhost                                                 |
+| -p, --port \<PORT\>                                | MQTT Broker 的端口号                                                                       |
+| -i, --client-id \<ID\>                             | 客户端 ID                                                                                  |
+| --no-clean                                       | 关闭 Clean Session / Clean Start（默认开启）                                                     |
+| -k, --keepalive \<SEC\>                            | MQTT 的 Keep Alive，默认为 30                                                              |
+| -u, --username \<USER\>                            | 连接到 MQTT Broker 的用户名                                                                |
+| -P, --password \<PASS\>                            | 连接到 MQTT Broker 的密码                                                                  |
+| -l, --protocol \<PROTO\>                           | 连接时的协议，支持 mqtt、mqtts、ws、wss，默认为 mqtt                                       |
+| --path \<PATH\>                                    | websocket 的路径，默认为 /mqtt                                                             |
+| --key \<PATH\>                                     | key 文件的路径                                                                             |
+| --cert \<PATH\>                                    | cert 文件的路径                                                                            |
+| --ca \<PATH\>                                             | ca 证书的文件路径                                                                          |
 | --insecure                                       | 取消服务器的证书校验                                                                       |
-| -rp, --reconnect-period <MILLISECONDS>           | 自动重连的间隔时间，通过设置为 0 来禁用自动重连，默认为 1000ms                             |
-| --maximum-reconnect-times <NUMBER>               | 最大重连次数，默认为 10                                                                    |
-| -up, --user-properties <USERPROPERTIES...>       | MQTT 5.0 用户属性，例如：-up "name: mqttx cli"                                             |
-| -Wt, --will-topic <TOPIC>                        | 遗嘱消息的 Topic                                                                           |
-| -Wm, --will-message <BODY>                       | 遗嘱消息的 Payload                                                                         |
-| -Wq, --will-qos <0/1/2>                          | 遗嘱消息的 QoS                                                                             |
+| -rp, --reconnect-period \<MILLISECONDS\>           | 自动重连的间隔时间，通过设置为 0 来禁用自动重连，默认为 1000ms                             |
+| --maximum-reconnect-times \<NUMBER\>               | 最大重连次数，默认为 10                                                                    |
+| -up, --user-properties \<USERPROPERTIES...\>       | MQTT 5.0 用户属性，例如：-up "name: mqttx cli"                                             |
+| -Wt, --will-topic \<TOPIC\>                        | 遗嘱消息的 Topic                                                                           |
+| -Wm, --will-message \<BODY\>                       | 遗嘱消息的 Payload                                                                         |
+| -Wq, --will-qos \<0/1/2\>                          | 遗嘱消息的 QoS                                                                             |
 | -Wr, --will-retain                               | 发送的遗嘱消息为保留消息，默认为 false                                                     |
-| -Wd, --will-delay-interval <SECONDS>             | 遗嘱消息延迟间隔，单位为秒                                                                 |
+| -Wd, --will-delay-interval \<SECONDS\>             | 遗嘱消息延迟间隔，单位为秒                                                                 |
 | -Wpf, --will-payload-format-indicator            | 遗嘱消息是否为UTF-8编码的字符数据                                                          |
-| -We, --will-message-expiry-interval <SECONDS>    | 遗嘱信息的有效期，单位为秒                                                                 |
-| -Wct, --will-content-type <CONTENTTYPE>          | 遗嘱消息内容的描述                                                                         |
-| -Wrt, --will-response-topic <TOPIC>              | 响应信息的主题名称                                                                         |
-| -Wcd, --will-correlation-data <DATA>             | 响应信息的关联数据                                                                         |
-| -Wup, --will-user-properties <USERPROPERTIES...> | 遗嘱消息的自定义用户属性                                                                   |
-| -se, --session-expiry-interval <SECONDS>         | 会话过期间隔，单位为秒                                                                     |
-| --rcv-max, --receive-maximum <NUMBER>            | 接收消息的最大值                                                                           |
-| --maximum-packet-size <NUMBER>                   | 客户端愿意接受的最大数据包大小                                                             |
-| --topic-alias-maximum <NUMBER>                   | 主题别名的最大值                                                                           |
+| -We, --will-message-expiry-interval \<SECONDS\>    | 遗嘱信息的有效期，单位为秒                                                                 |
+| -Wct, --will-content-type \<CONTENTTYPE\>          | 遗嘱消息内容的描述                                                                         |
+| -Wrt, --will-response-topic \<TOPIC\>              | 响应信息的主题名称                                                                         |
+| -Wcd, --will-correlation-data \<DATA\>             | 响应信息的关联数据                                                                         |
+| -Wup, --will-user-properties \<USERPROPERTIES...\> | 遗嘱消息的自定义用户属性                                                                   |
+| -se, --session-expiry-interval \<SECONDS\>         | 会话过期间隔，单位为秒                                                                     |
+| --rcv-max, --receive-maximum \<NUMBER\>            | 接收消息的最大值                                                                           |
+| --maximum-packet-size \<NUMBER\>                   | 客户端愿意接受的最大数据包大小                                                             |
+| --topic-alias-maximum \<NUMBER\>                   | 主题别名的最大值                                                                           |
 | --req-response-info                              | 客户端要求服务器提供的响应信息                                                             |
-| --no-req-problem-info                            | 客户端向服务器请求问题信息                                                                 |
-| --save \[PATH\]                                  | 将参数保存到本地配置文件中，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-config.json |
-| --config \[PATH\]                                | 从本地配置文件加载参数，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-config.json     |
+| --no-req-problem-info                            | 不请求服务器返回问题信息                                                                 |
+| -so, --save-options \[PATH\]                                  | 将参数保存到本地配置文件中，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-options.json |
+| -lo, --load-options \[PATH\]                                | 从本地配置文件加载参数，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-options.json     |
 | --help                                           | 展示 conn 命令的帮助信息                                                                   |
 
 ### 订阅
@@ -226,55 +229,55 @@ mqttx sub --help
 
 | 参数                                             | 描述                                                                                       |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| -V, --mqtt-version <5.0/3.1.1/3.1>                 | MQTT 版本，默认为 5                                                                        |
-| -h, --hostname <HOST>                            | MQTT Broker 的 Host 地址，默认为 localhost                                                 |
-| -p, --port <PORT>                                | MQTT Broker 的端口号                                                                       |
-| -i, --client-id <ID>                             | 客户端 ID                                                                                  |
-| -q, --qos <0/1/2>                                | 消息的 QoS，默认为 0                                                                       |
-| --no-clean                                       | 取消 clean session 标志位，默认为 true                                                     |
-| -t, --topic <TOPIC>                              | 需要订阅的 Topic                                                                           |
-| -k, --keepalive <SEC>                            | MQTT 的 Keep Alive，默认为 30                                                              |
-| -u, --username <USER>                            | 连接到 MQTT Broker 的用户名                                                                |
-| -P, --password <PASS>                            | 连接到 MQTT Broker 的密码                                                                  |
-| -l, --protocol <PROTO>                           | 连接时的协议，支持 mqtt、mqtts、ws、wss，默认为 mqtt                                       |
-| --path <PATH>                                    | websocket 的路径，默认为 /mqtt                                                             |
-| -nl, --no_local                                  | MQTT 5.0 订阅选项中的 no local 标识                                                        |
-| -rap, --retain-as-published                      | MQTT 5.0 订阅选项中的 retain as published 标识                                             |
-| -rh, --retain-handling <0/1/2>                   | MQTT 5.0 订阅选项中的 retain handling 标识                                                 |
-| --key <PATH>                                     | key 文件的路径                                                                             |
-| --cert <PATH>                                    | cert 文件的路径                                                                            |
-| --ca                                             | ca 证书的文件路径                                                                          |
+| -V, --mqtt-version \<5.0/3.1.1/3.1\>                 | MQTT 版本，默认为 5                                                                        |
+| -h, --hostname \<HOST\>                            | MQTT Broker 的 Host 地址，默认为 localhost                                                 |
+| -p, --port \<PORT\>                                | MQTT Broker 的端口号                                                                       |
+| -i, --client-id \<ID\>                             | 客户端 ID                                                                                  |
+| -q, --qos \<0/1/2...\>                                | 消息的 QoS，默认为 0                                                                       |
+| --no-clean                                       | 关闭 Clean Session / Clean Start（默认开启）                                                     |
+| -t, --topic \<TOPIC...\>                              | 需要订阅的 Topic                                                                           |
+| -k, --keepalive \<SEC\>                            | MQTT 的 Keep Alive，默认为 30                                                              |
+| -u, --username \<USER\>                            | 连接到 MQTT Broker 的用户名                                                                |
+| -P, --password \<PASS\>                            | 连接到 MQTT Broker 的密码                                                                  |
+| -l, --protocol \<PROTO\>                           | 连接时的协议，支持 mqtt、mqtts、ws、wss，默认为 mqtt                                       |
+| --path \<PATH\>                                    | websocket 的路径，默认为 /mqtt                                                             |
+| -nl, --no_local \[FLAG...\]                                  | MQTT 5.0 订阅选项中的 no local 标识                                                        |
+| -rap, --retain-as-published \[FLAG...\]                      | MQTT 5.0 订阅选项中的 retain as published 标识                                             |
+| -rh, --retain-handling \<0/1/2...\>                   | MQTT 5.0 订阅选项中的 retain handling 标识                                                 |
+| --key \<PATH\>                                     | key 文件的路径                                                                             |
+| --cert \<PATH\>                                    | cert 文件的路径                                                                            |
+| --ca \<PATH\>                                             | ca 证书的文件路径                                                                          |
 | --insecure                                       | 取消服务器的证书校验                                                                       |
-| -rp, --reconnect-period <MILLISECONDS>           | 自动重连的间隔时间，通过设置为 0 来禁用自动重连，默认为 1000ms                             |
-| --maximum-reconnect-times <NUMBER>               | 最大重连次数，默认为 10                                                                    |
-| -up, --user-properties <USERPROPERTIES...>       | MQTT 5.0 用户属性，例如：-up "name: mqttx cli"                                             |
-| -f, --format <TYPE>                              | 消息格式化类型，支持 base64、json、hex                                                     |
+| -rp, --reconnect-period \<MILLISECONDS\>           | 自动重连的间隔时间，通过设置为 0 来禁用自动重连，默认为 1000ms                             |
+| --maximum-reconnect-times \<NUMBER\>               | 最大重连次数，默认为 10                                                                    |
+| -up, --user-properties \<USERPROPERTIES...\>       | MQTT 5.0 用户属性，例如：-up "name: mqttx cli"                                             |
+| -f, --format \<TYPE\>                              | 消息格式化类型，支持 base64、json、hex、binary、cbor 和 msgpack                                                     |
 | -v, --verbose                                    | 在接收到的 Payload 前显示当前 Topic                                                        |
-| --output-mode <default/clean>                    | 选择默认或简洁模式，简洁模式会输出完整的数据包，允许用户使用 jq 这类工具自由管理输出       |
-| -Wt, --will-topic <TOPIC>                        | 遗嘱消息的 Topic                                                                           |
-| -Wm, --will-message <BODY>                       | 遗嘱消息的 Payload                                                                         |
-| -Wq, --will-qos <0/1/2>                          | 遗嘱消息的 QoS                                                                             |
+| --output-mode \<default/clean\>                    | 选择默认或简洁模式，简洁模式会输出完整的数据包，允许用户使用 jq 这类工具自由管理输出       |
+| -Wt, --will-topic \<TOPIC\>                        | 遗嘱消息的 Topic                                                                           |
+| -Wm, --will-message \<BODY\>                       | 遗嘱消息的 Payload                                                                         |
+| -Wq, --will-qos \<0/1/2\>                          | 遗嘱消息的 QoS                                                                             |
 | -Wr, --will-retain                               | 发送的遗嘱消息为保留消息，默认为 false                                                     |
-| -Wd, --will-delay-interval <SECONDS>             | 遗嘱消息延迟间隔，单位为秒                                                                 |
+| -Wd, --will-delay-interval \<SECONDS\>             | 遗嘱消息延迟间隔，单位为秒                                                                 |
 | -Wpf, --will-payload-format-indicator            | 遗嘱消息是否为UTF-8编码的字符数据                                                          |
-| -We, --will-message-expiry-interval <SECONDS>    | 遗嘱信息的有效期，单位为秒                                                                 |
-| -Wct, --will-content-type <CONTENTTYPE>          | 遗嘱消息内容的描述                                                                         |
-| -Wrt, --will-response-topic <TOPIC>              | 响应信息的主题名称                                                                         |
-| -Wcd, --will-correlation-data <DATA>             | 响应信息的关联数据                                                                         |
-| -Wup, --will-user-properties <USERPROPERTIES...> | 遗嘱消息的自定义用户属性                                                                   |
-| -se, --session-expiry-interval <SECONDS>         | 会话过期间隔，单位为秒                                                                     |
-| -si, --subscription-identifier <NUMBER>          | 订阅标识符                                                                                 |
-| --rcv-max, --receive-maximum <NUMBER>            | 接收消息的最大值                                                                           |
-| --maximum-packet-size <NUMBER>                   | 客户端愿意接受的最大数据包大小                                                             |
-| --topic-alias-maximum <NUMBER>                   | 主题别名的最大值                                                                           |
+| -We, --will-message-expiry-interval \<SECONDS\>    | 遗嘱信息的有效期，单位为秒                                                                 |
+| -Wct, --will-content-type \<CONTENTTYPE\>          | 遗嘱消息内容的描述                                                                         |
+| -Wrt, --will-response-topic \<TOPIC\>              | 响应信息的主题名称                                                                         |
+| -Wcd, --will-correlation-data \<DATA\>             | 响应信息的关联数据                                                                         |
+| -Wup, --will-user-properties \<USERPROPERTIES...\> | 遗嘱消息的自定义用户属性                                                                   |
+| -se, --session-expiry-interval \<SECONDS\>         | 会话过期间隔，单位为秒                                                                     |
+| -si, --subscription-identifier \<NUMBER...\>          | 订阅标识符                                                                                 |
+| --rcv-max, --receive-maximum \<NUMBER\>            | 接收消息的最大值                                                                           |
+| --maximum-packet-size \<NUMBER\>                   | 客户端愿意接受的最大数据包大小                                                             |
+| --topic-alias-maximum \<NUMBER\>                   | 主题别名的最大值                                                                           |
 | --req-response-info                              | 客户端要求服务器提供的响应信息                                                             |
-| --no-req-problem-info                            | 客户端向服务器请求问题信息                                                                 |
-| -Cup, --conn-user-properties <USERPROPERTIES...> | MQTT 5.0 的连接用户属性（例如，-Cup "name: mqttx cli"）                                    |
-| --save \[PATH\]                                  | 将参数保存到本地配置文件中，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-config.json |
-| --config \[PATH\]                                | 从本地配置文件加载参数，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-config.json     |
+| --no-req-problem-info                            | 不请求服务器返回问题信息                                                                 |
+| -Cup, --conn-user-properties \<USERPROPERTIES...\> | MQTT 5.0 的连接用户属性（例如，-Cup "name: mqttx cli"）                                    |
+| -so, --save-options \[PATH\]                                  | 将参数保存到本地配置文件中，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-options.json |
+| -lo, --load-options \[PATH\]                                | 从本地配置文件加载参数，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-options.json     |
 | --help                                           | 展示 sub 命令的帮助信息                                                                    |
-| -Pp, --protobuf-path <PATH>                      | 定义 Protocol Buffers（protobuf）消息格式的 .proto 文件路径                                |
-| -Pmn, --protobuf-message-name <NAME>             | Protobuf 消息类型的名称（必须存在于 .proto 文件中）                                        |
+| -Pp, --protobuf-path \<PATH\>                      | 定义 Protocol Buffers（protobuf）消息格式的 .proto 文件路径                                |
+| -Pmn, --protobuf-message-name \<NAME\>             | Protobuf 消息类型的名称（必须存在于 .proto 文件中）                                        |
 
 ### 发布
 
@@ -284,59 +287,59 @@ mqttx pub --help
 
 | 参数                                             | 描述                                                                                       |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| -V, --mqtt-version <5.0/3.1.1/3.1>                 | MQTT 版本，默认为 5                                                                        |
-| -h, --hostname <HOST>                            | MQTT Broker 的 Host 地址，默认为 localhost                                                 |
-| -p, --port <PORT>                                | MQTT Broker 的端口号                                                                       |
-| -i, --client-id <ID>                             | 客户端 ID                                                                                  |
-| -q, --qos <0/1/2>                                | 消息的 QoS，默认为 0                                                                       |
-| --no-clean                                       | 取消 clean session 标志位，默认为 true                                                     |
-| -t, --topic <TOPIC>                              | 需要发布的 Topic                                                                           |
-| -m, --message<MSG>                               | 需要发布的 Payload 消息                                                                    |
-| -r, --retain                                     | 设置发送消息为 Retain 消息，默认为 fasle                                                   |
+| -V, --mqtt-version \<5.0/3.1.1/3.1\>                 | MQTT 版本，默认为 5                                                                        |
+| -h, --hostname \<HOST\>                            | MQTT Broker 的 Host 地址，默认为 localhost                                                 |
+| -p, --port \<PORT\>                                | MQTT Broker 的端口号                                                                       |
+| -i, --client-id \<ID\>                             | 客户端 ID                                                                                  |
+| -q, --qos \<0/1/2\>                                | 消息的 QoS，默认为 0                                                                       |
+| --no-clean                                       | 关闭 Clean Session / Clean Start（默认开启）                                                     |
+| -t, --topic \<TOPIC\>                              | 需要发布的 Topic                                                                           |
+| -m, --message \<BODY\>                               | 需要发布的 Payload 消息                                                                    |
+| -r, --retain                                     | 设置发送消息为 Retain 消息，默认为 false                                                   |
 | -s, --stdin                                      | 从 stdin 中读取信息体                                                                      |
 | -M, --multiline                                  | 可以通过多行发布多条消息                                                                   |
-| -u, --username <USER>                            | 连接到 MQTT Broker 的用户名                                                                |
-| -P, --password <PASS>                            | 连接到 MQTT Broker 的密码                                                                  |
-| -f, --format <TYPE>                              | 输入消息的格式类型，支持 base64、json 和 hex                                               |
-| -l, --protocol <PROTO>                           | 连接时的协议，支持 mqtt、mqtts、ws、wss，默认为 mqtt                                       |
-| --path <PATH>                                    | websocket 的路径，默认为 /mqtt                                                             |
-| --key <PATH>                                     | key 文件的路径                                                                             |
-| --cert <PATH>                                    | cert 文件的路径                                                                            |
-| --ca                                             | ca 证书的文件路径                                                                          |
+| -u, --username \<USER\>                            | 连接到 MQTT Broker 的用户名                                                                |
+| -P, --password \<PASS\>                            | 连接到 MQTT Broker 的密码                                                                  |
+| -f, --format \<TYPE\>                              | 输入消息的格式类型，支持 base64、json、hex、binary、cbor 和 msgpack                                               |
+| -l, --protocol \<PROTO\>                           | 连接时的协议，支持 mqtt、mqtts、ws、wss，默认为 mqtt                                       |
+| --path \<PATH\>                                    | websocket 的路径，默认为 /mqtt                                                             |
+| --key \<PATH\>                                     | key 文件的路径                                                                             |
+| --cert \<PATH\>                                    | cert 文件的路径                                                                            |
+| --ca \<PATH\>                                             | ca 证书的文件路径                                                                          |
 | --insecure                                       | 取消服务器的证书校验                                                                       |
-| -rp, --reconnect-period <MILLISECONDS>           | 自动重连的间隔时间，通过设置为 0 来禁用自动重连，默认为 1000ms                             |
-| --maximum-reconnect-times <NUMBER>               | 最大重连次数，默认为 10                                                                    |
-| -up, --user-properties <USERPROPERTIES...>       | MQTT 5.0 用户属性，例如：-up "name: mqttx cli"                                             |
+| -rp, --reconnect-period \<MILLISECONDS\>           | 自动重连的间隔时间，通过设置为 0 来禁用自动重连，默认为 1000ms                             |
+| --maximum-reconnect-times \<NUMBER\>               | 最大重连次数，默认为 10                                                                    |
+| -up, --user-properties \<USERPROPERTIES...\>       | MQTT 5.0 用户属性，例如：-up "name: mqttx cli"                                             |
 | -pf, --payload-format-indicator                  | 发布信息的有效载荷格式指标                                                                 |
-| -e, --message-expiry-interval <NUMBER>           | 发布信息的有效期，单位为秒                                                                 |
-| -ta, --topic-alias <NUMBER>                      | 主题别名，识别主题的值，而不是使用主题名称                                                 |
-| -rt, --response-topic <TOPIC>                    | 作为响应信息的主题名称                                                                     |
-| -cd, --correlation-data <DATA>                   | 请求信息的发送者在收到响应信息时用来识别是哪个请求的对比数据                               |
-| -si, --subscription-identifier <NUMBER>          | 订阅标识符                                                                                 |
-| -ct, --content-type <TYPE>                       | 对发布信息内容的描述                                                                       |
-| -Wt, --will-topic <TOPIC>                        | 遗嘱消息的 Topic                                                                           |
-| -Wm, --will-message <BODY>                       | 遗嘱消息的 Payload                                                                         |
-| -Wq, --will-qos <0/1/2>                          | 遗嘱消息的 QoS                                                                             |
+| -e, --message-expiry-interval \<NUMBER\>           | 发布信息的有效期，单位为秒                                                                 |
+| -ta, --topic-alias \<NUMBER\>                      | 主题别名，识别主题的值，而不是使用主题名称                                                 |
+| -rt, --response-topic \<TOPIC\>                    | 作为响应信息的主题名称                                                                     |
+| -cd, --correlation-data \<DATA\>                   | 请求信息的发送者在收到响应信息时用来识别是哪个请求的对比数据                               |
+| -si, --subscription-identifier \<NUMBER\>          | 订阅标识符                                                                                 |
+| -ct, --content-type \<TYPE\>                       | 对发布信息内容的描述                                                                       |
+| -Wt, --will-topic \<TOPIC\>                        | 遗嘱消息的 Topic                                                                           |
+| -Wm, --will-message \<BODY\>                       | 遗嘱消息的 Payload                                                                         |
+| -Wq, --will-qos \<0/1/2\>                          | 遗嘱消息的 QoS                                                                             |
 | -Wr, --will-retain                               | 发送的遗嘱消息为保留消息，默认为 false                                                     |
-| -Wd, --will-delay-interval <SECONDS>             | 遗嘱消息延迟间隔，单位为秒                                                                 |
+| -Wd, --will-delay-interval \<SECONDS\>             | 遗嘱消息延迟间隔，单位为秒                                                                 |
 | -Wpf, --will-payload-format-indicator            | 遗嘱消息是否为UTF-8编码的字符数据                                                          |
-| -We, --will-message-expiry-interval <SECONDS>    | 遗嘱信息的有效期，单位为秒                                                                 |
-| -Wct, --will-content-type <CONTENTTYPE>          | 遗嘱消息内容的描述                                                                         |
-| -Wrt, --will-response-topic <TOPIC>              | 响应信息的主题名称                                                                         |
-| -Wcd, --will-correlation-data <DATA>             | 响应信息的关联数据                                                                         |
-| -Wup, --will-user-properties <USERPROPERTIES...> | 遗嘱消息的自定义用户属性                                                                   |
-| -se, --session-expiry-interval <SECONDS>         | 会话过期间隔，单位为秒                                                                     |
-| --rcv-max, --receive-maximum <NUMBER>            | 接收消息的最大值                                                                           |
-| --maximum-packet-size <NUMBER>                   | 客户端愿意接受的最大数据包大小                                                             |
-| --topic-alias-maximum <NUMBER>                   | 主题别名的最大值                                                                           |
+| -We, --will-message-expiry-interval \<SECONDS\>    | 遗嘱信息的有效期，单位为秒                                                                 |
+| -Wct, --will-content-type \<CONTENTTYPE\>          | 遗嘱消息内容的描述                                                                         |
+| -Wrt, --will-response-topic \<TOPIC\>              | 响应信息的主题名称                                                                         |
+| -Wcd, --will-correlation-data \<DATA\>             | 响应信息的关联数据                                                                         |
+| -Wup, --will-user-properties \<USERPROPERTIES...\> | 遗嘱消息的自定义用户属性                                                                   |
+| -se, --session-expiry-interval \<SECONDS\>         | 会话过期间隔，单位为秒                                                                     |
+| --rcv-max, --receive-maximum \<NUMBER\>            | 接收消息的最大值                                                                           |
+| --maximum-packet-size \<NUMBER\>                   | 客户端愿意接受的最大数据包大小                                                             |
+| --topic-alias-maximum \<NUMBER\>                   | 主题别名的最大值                                                                           |
 | --req-response-info                              | 客户端要求服务器提供的响应信息                                                             |
-| --no-req-problem-info                            | 客户端向服务器请求问题信息                                                                 |
-| -Cup, --conn-user-properties <USERPROPERTIES...> | MQTT 5.0 的连接用户属性（例如，-Cup "name: mqttx cli"）                                    |
-| --save \[PATH\]                                  | 将参数保存到本地配置文件中，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-config.json |
-| --config \[PATH\]                                | 从本地配置文件加载参数，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-config.json     |
+| --no-req-problem-info                            | 不请求服务器返回问题信息                                                                 |
+| -Cup, --conn-user-properties \<USERPROPERTIES...\> | MQTT 5.0 的连接用户属性（例如，-Cup "name: mqttx cli"）                                    |
+| -so, --save-options \[PATH\]                                  | 将参数保存到本地配置文件中，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-options.json |
+| -lo, --load-options \[PATH\]                                | 从本地配置文件加载参数，文件支持 json 和 yaml 格式，默认路径为 ./mqttx-cli-options.json     |
 | --help                                           | 展示 pub 命令的帮助信息                                                                    |
-| -Pp, --protobuf-path <PATH>                      | 定义 Protocol Buffers（protobuf）消息格式的 .proto 文件路径                                |
-| -Pmn, --protobuf-message-name <NAME>             | Protobuf 消息类型的名称（必须存在于 .proto 文件中）                                        |
+| -Pp, --protobuf-path \<PATH\>                      | 定义 Protocol Buffers（protobuf）消息格式的 .proto 文件路径                                |
+| -Pmn, --protobuf-message-name \<NAME\>             | Protobuf 消息类型的名称（必须存在于 .proto 文件中）                                        |
 
 ### 性能测试
 
@@ -350,9 +353,9 @@ mqttx bench conn --help
 
 | 参数                          | 描述                             |
 | ----------------------------- | -------------------------------- |
-| -c, --count <NUMBER>          | 连接数量，默认为 1000            |
-| -i, --interval <MILLISECONDS> | 创建连接的间隔时间，默认为 10ms  |
-| -I, --client-id <ID>          | 客户端 ID，支持 %i (索引) 占位符 |
+| -c, --count \<NUMBER\>          | 连接数量，默认为 1000            |
+| -i, --interval \<MILLISECONDS\> | 创建连接的间隔时间，默认为 10ms  |
+| -I, --client-id \<ID\>          | 客户端 ID，支持 %i (索引) 占位符 |
 
 #### 订阅性能测试
 
@@ -362,10 +365,10 @@ mqttx bench sub --help
 
 | 参数                          | 描述                                                                 |
 | ----------------------------- | -------------------------------------------------------------------- |
-| -c, --count <NUMBER>          | 连接数量，默认为 1000                                                |
-| -i, --interval <MILLISECONDS> | 创建连接的间隔时间，单位为毫秒，默认为 10ms                          |
-| -I, --client-id <ID>          | 客户端 ID，支持 %i (索引) 占位符                                     |
-| -t, --topic <TOPIC...>        | 需要订阅的 Topic, 支持 %u (用户名), %c (客户端 ID), %i (索引) 占位符 |
+| -c, --count \<NUMBER\>          | 连接数量，默认为 1000                                                |
+| -i, --interval \<MILLISECONDS\> | 创建连接的间隔时间，单位为毫秒，默认为 10ms                          |
+| -I, --client-id \<ID\>          | 客户端 ID，支持 %i (索引) 占位符                                     |
+| -t, --topic \<TOPIC...\>        | 需要订阅的 Topic, 支持 %u (用户名), %c (客户端 ID), %i (索引) 占位符 |
 | -v, --verbose                 | 打印接收到的历史消息数量与消息速率                                   |
 
 #### 发布性能测试
@@ -376,11 +379,11 @@ mqttx bench pub --help
 
 | 参数                                   | 描述                                                                 |
 | -------------------------------------- | -------------------------------------------------------------------- |
-| -c, --count <NUMBER>                   | 连接数量，默认为 1000                                                |
-| -i, --interval <MILLISECONDS>          | 创建连接的间隔时间，单位为毫秒，默认为 10ms                          |
-| -im, --message-interval <MILLISECONDS> | 发布消息的间隔时间，单位为毫秒，默认为 1000ms                        |
-| -I, --client-id <ID>                   | 客户端 ID，支持 %i (索引) 占位符                                     |
-| -t, --topic <TOPIC...>                 | 需要订阅的 Topic, 支持 %u (用户名), %c (客户端 ID), %i (索引) 占位符 |
+| -c, --count \<NUMBER\>                   | 连接数量，默认为 1000                                                |
+| -i, --interval \<MILLISECONDS\>          | 创建连接的间隔时间，单位为毫秒，默认为 10ms                          |
+| -im, --message-interval \<MILLISECONDS\> | 发布消息的间隔时间，单位为毫秒，默认为 1000ms                        |
+| -I, --client-id \<ID\>                   | 客户端 ID，支持 %i (索引) 占位符                                     |
+| -t, --topic \<TOPIC\>                 | 需要发布的 Topic, 支持 %u (用户名), %c (客户端 ID), %i (索引) 占位符 |
 | -v, --verbose                          | 打印发送出的历史消息数量与消息速率                                   |
 | ~~-s, --stdin~~                        | ~~从 stdin 中读取信息体~~                                            |
 | ~~-M, --multiline~~                    | ~~可以通过多行发布多条消息~~                                         |
@@ -397,9 +400,9 @@ mqttx simulate --help
 
 | 参数                            | 描述                                                                                                                             |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| -sc, --scenario <SCENARIO>      | 模拟内置场景的名称                                                                                                               |
-| -f, --file <SCENARIO FILE PATH> | 本地自定义场景脚本的文件路径                                                                                                     |
-| -t, --topic <TOPIC...>          | 需要发布的消息主题, 可选, 支持 %u (用户名), %c (客户端 ID), %i (索引) 占位符,  %sc (场景) 占位符, 默认为 `mqttx/simulate/%sc/%c` |
+| -sc, --scenario \<SCENARIO\>      | 模拟内置场景的名称                                                                                                               |
+| -f, --file \<SCENARIO FILE PATH\> | 本地自定义场景脚本的文件路径                                                                                                     |
+| -t, --topic \<TOPIC\>          | 需要发布的消息主题, 可选, 支持 %u (用户名), %c (客户端 ID), %i (索引) 占位符,  %sc (场景) 占位符, 默认为 `mqttx/simulate/%sc/%c` |
 
 `--scenario` 与 `--file` 参数必须指定一个，如果同时指定，优先使用 `--file` 参数。
 
@@ -469,6 +472,8 @@ MQTTX 为连接测试 EMQX 等 MQTT 消息服务器而生，一键式的连接�
 [注册 EMQX Cloud 可以享受 14 天免费试用](https://www.emqx.com/zh/try?product=cloud)
 
 [现在就本地下载并安装 EMQX](https://www.emqx.com/zh/try?product=enterprise)
+
+[使用 Device Agent 让设备快速接入你的 AI 大脑](https://www.emqx.com/zh/device-agent)
 
 ## 社区
 

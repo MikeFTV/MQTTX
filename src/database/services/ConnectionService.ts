@@ -1,81 +1,130 @@
 import { Service } from 'typedi'
 import moment from 'moment'
+import MessageEntity from '@/database/models/MessageEntity'
 import _ from 'lodash'
 import { InjectRepository } from 'typeorm-typedi-extensions'
 import ConnectionEntity from '@/database/models/ConnectionEntity'
+import CollectionEntity from '@/database/models/CollectionEntity'
 import WillEntity from '@/database/models/WillEntity'
 import HistoryConnectionEntity from '@/database/models/HistoryConnectionEntity'
-import { Repository, MoreThan, LessThan } from 'typeorm'
+import { Repository, MoreThan, LessThan, EntityManager, FindOperator } from 'typeorm'
 import { DateUtils } from 'typeorm/util/DateUtils'
 import time, { sqliteDateFormat } from '@/utils/time'
-import useServices from '@/database/useServices'
+import SubscriptionEntity from '@/database/models/SubscriptionEntity'
+import MessageService from './MessageService'
+import SubscriptionService from './SubscriptionService'
+import WillService from './WillService'
+import { CollectionBackup, ConnectionBackupRecord, readConnectionBackup } from '@/utils/connectionBackup'
+import { v4 as uuidv4 } from 'uuid'
 
 const Store = require('electron-store')
 const electronStore = new Store()
 
-export const MoreThanDate = (date: string | Date) => MoreThan(DateUtils.mixedDateToUtcDatetimeString(date))
-export const LessThanDate = (date: string | Date) => LessThan(DateUtils.mixedDateToUtcDatetimeString(date))
+export const MoreThanDate = (date: string | Date): FindOperator<string> =>
+  MoreThan(DateUtils.mixedDateToUtcDatetimeString(date))
+export const LessThanDate = (date: string | Date): FindOperator<string> =>
+  LessThan(DateUtils.mixedDateToUtcDatetimeString(date))
 
 @Service()
 export default class ConnectionService {
   constructor(
-    // @ts-ignore
+    // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(ConnectionEntity)
     private connectionRepository: Repository<ConnectionEntity>,
-    // @ts-ignore
+    // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(HistoryConnectionEntity)
     private historyConnectionRepository: Repository<HistoryConnectionEntity>,
-    // @ts-ignore
+    // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(WillEntity)
     private willRepository: Repository<WillEntity>,
   ) {}
 
   public static entityToModel(data: ConnectionEntity): ConnectionModel {
+    const {
+      will,
+      // MQTT 5 Properties
+      sessionExpiryInterval,
+      receiveMaximum,
+      maximumPacketSize,
+      topicAliasMaximum,
+      requestResponseInformation,
+      requestProblemInformation,
+      userProperties,
+      authenticationMethod,
+      authenticationData,
+      // Other properties to exclude from spread
+      pushPropsPayloadFormatIndicator,
+      pushPropsMessageExpiryInterval,
+      pushPropsTopicAlias,
+      pushPropsResponseTopic,
+      pushPropsCorrelationData,
+      pushPropsUserProperties,
+      pushPropsSubscriptionIdentifier,
+      pushPropsContentType,
+      ...rest
+    } = data
+
+    // Handle Will properties
+    let willModel: WillModel | undefined
+    if (will) {
+      const {
+        willDelayInterval,
+        payloadFormatIndicator,
+        messageExpiryInterval,
+        contentType,
+        responseTopic,
+        correlationData,
+        userProperties: willUserProps,
+        ...willRest
+      } = will
+
+      willModel = {
+        ...willRest,
+        properties: {
+          willDelayInterval,
+          payloadFormatIndicator,
+          messageExpiryInterval,
+          contentType,
+          responseTopic,
+          correlationData,
+          userProperties: willUserProps ? JSON.parse(willUserProps) : undefined,
+        },
+      }
+    }
+
     return {
-      ...data,
+      ...rest,
       // sort message by Date
       messages:
         data?.messages
           ?.sort((a, b) => (moment(new Date(a.createAt), sqliteDateFormat).isBefore(new Date(b.createAt)) ? -1 : 1))
-          .map((entity) => ({
-            ...entity,
-            properties: {
-              ...entity,
-              userProperties: entity.userProperties ? JSON.parse(entity.userProperties) : undefined,
-            },
-          })) ?? [],
+          .map((entity) => ConnectionService.messageEntityToModel(entity)) ?? [],
       subscriptions:
-        data?.subscriptions?.sort((a, b) =>
-          moment(new Date(a.createAt), sqliteDateFormat).isBefore(new Date(b.createAt)) ? -1 : 1,
-        ) ?? [],
-      will: {
-        ...data.will,
-        properties: {
-          willDelayInterval: data.will?.willDelayInterval,
-          payloadFormatIndicator: data.will?.payloadFormatIndicator,
-          messageExpiryInterval: data.will?.messageExpiryInterval,
-          contentType: data.will?.contentType,
-          responseTopic: data.will?.responseTopic,
-          correlationData: data.will?.correlationData,
-          userProperties: data.will?.userProperties,
-        },
-      },
+        data?.subscriptions
+          ?.sort((a, b) => (moment(new Date(a.createAt), sqliteDateFormat).isBefore(new Date(b.createAt)) ? -1 : 1))
+          .map((sub) => ({
+            ...sub,
+            userProperties: sub.userProperties ? JSON.parse(sub.userProperties) : undefined,
+          })) ?? [],
+      will: willModel,
       properties: {
-        sessionExpiryInterval: data.sessionExpiryInterval,
-        receiveMaximum: data.receiveMaximum,
-        maximumPacketSize: data.maximumPacketSize,
-        topicAliasMaximum: data.topicAliasMaximum,
-        requestResponseInformation: data.requestResponseInformation,
-        requestProblemInformation: data.requestProblemInformation,
-        userProperties: data.userProperties ? JSON.parse(data.userProperties) : undefined,
-        authenticationMethod: data.authenticationMethod,
-        authenticationData: data.authenticationData ? Buffer.from(data.authenticationData, 'utf8') : undefined,
+        sessionExpiryInterval,
+        receiveMaximum,
+        maximumPacketSize,
+        topicAliasMaximum,
+        requestResponseInformation,
+        requestProblemInformation,
+        userProperties: userProperties ? JSON.parse(userProperties) : undefined,
+        authenticationMethod,
+        authenticationData: authenticationData ? Buffer.from(authenticationData, 'utf8') : undefined,
       },
     } as ConnectionModel
   }
 
   public static modelToEntity(data: Partial<ConnectionModel>): Partial<ConnectionEntity> {
-    if (data.properties) {
+    // Subscriptions and messages are persisted by their own services, strip them here
+    const { subscriptions, messages, ...connectionData } = data
+    if (connectionData.properties) {
       const {
         sessionExpiryInterval,
         receiveMaximum,
@@ -85,12 +134,12 @@ export default class ConnectionService {
         requestProblemInformation,
         authenticationMethod,
         authenticationData,
-      } = data.properties
+      } = connectionData.properties
       let userProperties = null
-      if (data.properties.userProperties) {
-        userProperties = JSON.stringify(data.properties.userProperties)
+      if (connectionData.properties.userProperties) {
+        userProperties = JSON.stringify(connectionData.properties.userProperties)
       }
-      const { properties, ...rest } = data
+      const { properties, ...rest } = connectionData
       return {
         ...rest,
         sessionExpiryInterval,
@@ -105,8 +154,36 @@ export default class ConnectionService {
       }
     }
     return {
-      ...data,
+      ...connectionData,
     }
+  }
+
+  private static messageEntityToModel(entity: MessageEntity): MessageModel {
+    const {
+      payloadFormatIndicator,
+      messageExpiryInterval,
+      topicAlias,
+      responseTopic,
+      correlationData,
+      userProperties,
+      subscriptionIdentifier,
+      contentType,
+      ...rest
+    } = entity
+
+    return {
+      ...rest,
+      properties: {
+        payloadFormatIndicator,
+        messageExpiryInterval,
+        topicAlias,
+        responseTopic,
+        correlationData,
+        subscriptionIdentifier,
+        contentType,
+        userProperties: userProperties ? JSON.parse(userProperties) : undefined,
+      },
+    } as MessageModel
   }
 
   // update connection's collection ID
@@ -121,104 +198,148 @@ export default class ConnectionService {
     }
     query.parentId = updatedCollectionId
     const updateAt = time.getNowDate()
-    return ConnectionService.entityToModel(
-      await this.connectionRepository.save(ConnectionService.modelToEntity({ ...query, updateAt })),
-    )
+    return ConnectionService.entityToModel(await this.connectionRepository.save({ ...query, updateAt }))
   }
 
   /**
-   * Imports a single connection with the specified ID and data.
-   *
-   * @param id - The ID of the connection to import.
-   * @param data - The data of the connection to import.
-   * @param getImportProgress - Optional callback function to receive import progress updates.
-   * @returns A Promise that resolves when the import is complete.
+   * Rejects backup IDs that already belong to another entity type or connection, before anything is written.
+   * Child IDs may update records of their own connection, but must never move another connection's data.
    */
-  public async importOneConnection(
-    id: string,
-    data: ConnectionModel,
-    getImportOneConnProgress?: (progress: number) => void,
-  ) {
-    const { connectionService, subscriptionService, messageService } = useServices()
-    let progress = 0
-    // Update connection, update subscriptions, and update messages are each considered as a step
-    const totalSteps = 3
-    // Connection table & Will Message table
-    await connectionService.update(id, data)
-    progress += 1 / totalSteps
-    if (getImportOneConnProgress) {
-      getImportOneConnProgress(progress)
+  private async assertNoImportConflicts(
+    manager: EntityManager,
+    collections: CollectionBackup[],
+    connections: Array<ConnectionModel & { id: string }>,
+  ): Promise<void> {
+    for (const ids of _.chunk(
+      collections.map(({ id }) => id),
+      999,
+    )) {
+      const [taken] = await manager.getRepository(ConnectionEntity).findByIds(ids, { select: ['id'] })
+      if (taken) throw new Error(`Conflicting collection ID: ${taken.id}`)
     }
-    // Subscriptions table
-    if (Array.isArray(data.subscriptions) && data.subscriptions.length) {
-      await subscriptionService.updateSubscriptions(id, data.subscriptions)
+    for (const ids of _.chunk(
+      connections.map(({ id }) => id),
+      999,
+    )) {
+      const [taken] = await manager.getRepository(CollectionEntity).findByIds(ids, { select: ['id'] })
+      if (taken) throw new Error(`Conflicting connection ID: ${taken.id}`)
     }
-    progress += 1 / totalSteps
-    if (getImportOneConnProgress) {
-      getImportOneConnProgress(progress)
-    }
-    // Messages table
-    if (Array.isArray(data.messages) && data.messages.length) {
-      await messageService.importMsgsToConnection(data.messages, id, (msgProgress) => {
-        if (getImportOneConnProgress) {
-          // Combine message import progress with total progress proportionally
-          const combinedProgress = progress + msgProgress / totalSteps
-          getImportOneConnProgress(combinedProgress)
-        }
-      })
-    } else {
-      // No messages to import, mark progress as 100% for this connection
-      progress += 1 / totalSteps
-      if (getImportOneConnProgress) {
-        getImportOneConnProgress(progress)
+    for (const [entity, key] of [
+      [MessageEntity, 'messages'],
+      [SubscriptionEntity, 'subscriptions'],
+    ] as const) {
+      const owners = new Map<string, string>()
+      for (const connection of connections) {
+        for (const child of connection[key] ?? []) if (child.id) owners.set(child.id, connection.id)
       }
+      for (const ids of _.chunk([...owners.keys()], 999)) {
+        const rows: Array<Pick<MessageEntity | SubscriptionEntity, 'id' | 'connectionId'>> = await manager
+          .createQueryBuilder(entity, 'child')
+          .select(['child.id', 'child.connectionId'])
+          .whereInIds(ids)
+          .getMany()
+        const conflict = rows.find((row) => row.connectionId !== owners.get(row.id!))
+        if (conflict) throw new Error(`Conflicting child ID: ${conflict.id}`)
+      }
+    }
+    for (const { id, will } of connections) {
+      if (!will?.id) continue
+      const owner = await manager.getRepository(ConnectionEntity).findOne({ where: { will: { id: will.id } } })
+      if (owner && owner.id !== id) throw new Error(`Conflicting will ID: ${will.id}`)
     }
   }
 
-  public async update(id: string, data: ConnectionModel) {
-    const { willService } = useServices()
-    const { messages, subscriptions, will, ...rest } = data
-    const savedWill = will && (await willService.save(will))
-    await this.connectionRepository.save({
+  /**
+   * Saves one validated backup connection with its will, subscriptions and messages.
+   * Saving the connection, subscriptions and messages each count as one third of the progress.
+   */
+  private async importOneConnection(
+    id: string,
+    data: ConnectionModel,
+    manager: EntityManager,
+    reportProgress: (progress: number) => void,
+  ): Promise<void> {
+    await this.saveConnection(id, data, manager)
+    reportProgress(1 / 3)
+    if (data.subscriptions) {
+      const subscriptionService = new SubscriptionService(manager.getRepository(SubscriptionEntity))
+      await subscriptionService.updateSubscriptions(id, data.subscriptions)
+    }
+    reportProgress(2 / 3)
+    if (data.messages?.length) {
+      const messageService = new MessageService(
+        manager.getRepository(MessageEntity),
+        manager.getRepository(ConnectionEntity),
+      )
+      await messageService.importMsgsToConnection(data.messages, id, (progress) => reportProgress((2 + progress) / 3))
+    } else {
+      reportProgress(1)
+    }
+  }
+
+  private async saveConnection(
+    id: string,
+    data: ConnectionModel,
+    manager: EntityManager = this.connectionRepository.manager,
+  ): Promise<void> {
+    const { will, ...rest } = data
+    const savedWill = will && (await new WillService(manager.getRepository(WillEntity)).save(will))
+    await manager.getRepository(ConnectionEntity).save({
       ...ConnectionService.modelToEntity(rest),
       will: savedWill ?? undefined,
       updateAt: time.getNowDate(),
       id,
     })
-    return await this.get(id)
+  }
+
+  public async update(id: string, data: ConnectionModel): Promise<ConnectionModel | undefined> {
+    try {
+      await this.saveConnection(id, data)
+      return await this.get(id)
+    } catch (error) {
+      console.error('Error updating connection:', error)
+      return undefined
+    }
   }
 
   /**
    * Imports backup connection data into the database.
    *
-   * @param data - An array of ConnectionModel objects to import.
+   * @param data - Legacy connection records, optionally including JSON collection records.
    * @param getImportAllProgress - A callback function to track the import progress.
    * @returns A Promise that resolves to a string indicating the import status.
    */
-  public async import(data: ConnectionModel[], getImportAllProgress?: (progress: number) => void): Promise<string> {
+  public async import(
+    data: ConnectionBackupRecord[],
+    getImportAllProgress?: (progress: number) => void,
+  ): Promise<string> {
     try {
-      let overallProgress = 0
-      // Each connection is considered as a step
-      const totalSteps = data.length
-
-      for (let i = 0; i < data.length; i++) {
-        const { id } = data[i]
-        if (id) {
-          // FIXME: remove it after support collection importing
-          data[i].parentId = null
-          await this.importOneConnection(id, data[i], (progress) => {
-            if (getImportAllProgress) {
-              // Calculate the progress of a single connection
-              const connectionProgress = progress / totalSteps
-              getImportAllProgress(overallProgress + connectionProgress)
-            }
+      const { collections, connections } = readConnectionBackup(data)
+      const records = connections.map((connection) => ({ ...connection, id: connection.id ?? uuidv4() }))
+      await this.connectionRepository.manager.transaction(async (manager) => {
+        await this.assertNoImportConflicts(manager, collections, records)
+        const collectionRepository = manager.getRepository(CollectionEntity)
+        let completed = 0
+        for (const collection of collections) {
+          await collectionRepository.save({
+            id: collection.id,
+            name: collection.name,
+            orderId: collection.orderId,
+            isCollection: true,
+            parent: collection.parentId ? { id: collection.parentId } : null,
           })
-          // Increase progress after processing each connection
-          overallProgress += 1 / totalSteps
+          getImportAllProgress?.(++completed / data.length)
         }
-      }
+        for (const connection of records) {
+          await this.importOneConnection(connection.id, connection, manager, (progress) =>
+            getImportAllProgress?.((completed + progress) / data.length),
+          )
+          completed++
+        }
+      })
+      getImportAllProgress?.(1)
     } catch (err) {
-      return err as string
+      return err instanceof Error ? err.message : String(err)
     }
     return 'ok'
   }
@@ -276,9 +397,11 @@ export default class ConnectionService {
   }
 
   // getAll
-  public async getAll() {
-    const query: ConnectionEntity[] | undefined = await this.connectionRepository.createQueryBuilder('cn').getMany()
-    return query.map((entity) => ConnectionService.entityToModel(entity)) as ConnectionModel[]
+  public async getAll({ withSubscriptions = false } = {}) {
+    const query = this.connectionRepository.createQueryBuilder('cn')
+    if (withSubscriptions) query.leftJoinAndSelect('cn.subscriptions', 'sub')
+    const connections = await query.getMany()
+    return connections.map((entity) => ConnectionService.entityToModel(entity)) as ConnectionModel[]
   }
 
   /**
@@ -306,12 +429,16 @@ export default class ConnectionService {
   }
 
   public async create(data: ConnectionModel): Promise<ConnectionModel | undefined> {
-    const res: ConnectionModel | undefined = data
+    const parent = data.parentId
+      ? await this.connectionRepository.manager.findOne(CollectionEntity, data.parentId)
+      : undefined
+    const res: ConnectionModel = { ...data, parentId: parent?.id ?? null }
     let savedWill: WillEntity | undefined
     if (!res.will) {
       savedWill = await this.willRepository.save({
         // TODO: add all will field
         lastWillPayload: '',
+        lastWillPayloadType: 'Plaintext',
         lastWillQos: 0,
         lastWillRetain: false,
         contentType: '',
@@ -322,12 +449,14 @@ export default class ConnectionService {
           contentType: '',
         },
         lastWillPayload = '',
+        lastWillPayloadType = 'Plaintext',
         lastWillTopic = '',
         lastWillQos = 0,
         lastWillRetain = false,
       } = res.will
       const willData: WillEntity = {
         lastWillPayload,
+        lastWillPayloadType,
         lastWillTopic,
         lastWillQos,
         lastWillRetain,
@@ -345,8 +474,9 @@ export default class ConnectionService {
     const result = await this.historyConnectionRepository.save({
       ...res,
       id: undefined,
-      lastWillTopic: res.will.lastWillPayload,
+      lastWillTopic: res.will.lastWillTopic,
       lastWillPayload: res.will.lastWillPayload,
+      lastWillPayloadType: res.will.lastWillPayloadType ?? 'Plaintext',
       lastWillQos: res.will.lastWillQos,
       lastWillRetain: res.will.lastWillRetain,
     } as HistoryConnectionEntity)
@@ -451,6 +581,15 @@ export default class ConnectionService {
       pushPropsContentType: properties?.contentType,
       updateAt,
     })
+  }
+
+  public async getPushMessage(connectionId: string): Promise<PushMessageModel | undefined> {
+    const query = await this.connectionRepository.findOne(connectionId, { select: ['id', 'pushMessage'] })
+    return query?.pushMessage ?? undefined
+  }
+
+  public async updatePushMessage(connectionId: string, pushMessage: PushMessageModel) {
+    await this.connectionRepository.update(connectionId, { pushMessage })
   }
 
   public async getPushProp(connectionId: string): Promise<MessageModel['properties'] | undefined> {

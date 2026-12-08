@@ -2,31 +2,15 @@
 import { MCPServer, ToolCallResult } from '@/types/mcp'
 import { EventEmitter } from 'events'
 
-const { Client } = require('@modelcontextprotocol/sdk/dist/esm/client/index.js')
-const { SSEClientTransport } = require('@modelcontextprotocol/sdk/dist/esm/client/sse.js')
-const { StdioClientTransport } = require('@modelcontextprotocol/sdk/dist/esm/client/stdio.js')
-const { spawn } = require('child_process')
-
 /**
  * MCPClient class implements communication with MCP server
+ * SDK modules are required where they are used; package `exports` keeps them external, so Node loads them at runtime.
  */
 export class MCPClient extends EventEmitter {
   private client: any
   private transport: any
   private tools: any[] = []
-  private connected: boolean = false
-  private serverProcess: any = null
-
-  /**
-   * Create MCP client instance
-   */
-  constructor() {
-    super()
-    this.client = new Client({
-      name: 'mqttx-mcp-client',
-      version: '1.0.0',
-    })
-  }
+  private connected = false
 
   /**
    * Connect to MCP server
@@ -35,38 +19,37 @@ export class MCPClient extends EventEmitter {
    */
   async connectToServer(config: MCPServer): Promise<boolean> {
     try {
-      // Check if this is an SSE or command-based configuration
-      if (config.url) {
-        console.log(`[MCP] Connecting to MCP SSE server: ${config.url}`)
-
-        // Create SSE transport layer
-        this.transport = new SSEClientTransport(new URL(config.url))
-
-        this.transport.onerror = (error: Error) => {
-          console.error('[MCP] SSE transport error:', error)
-          this.emit('error', error)
-        }
-      } else if (config.command && config.args) {
-        console.log(`[MCP] Connecting to MCP command server: ${config.command} ${config.args.join(' ')}`)
-
-        // Create stdio transport layer
-        this.transport = new StdioClientTransport({
-          command: config.command,
-          args: config.args,
-          env: config.env,
-        })
-
-        this.transport.onerror = (error: Error) => {
-          console.error('[MCP] Command transport error:', error)
-          this.emit('error', error)
-        }
-      } else {
+      if (!config.url && !(config.command && config.args)) {
         throw new Error('[MCP] Invalid MCP server configuration: must provide either url or command+args')
       }
 
       try {
-        // Connect to server
-        await this.client.connect(this.transport)
+        // Check if this is a URL or command-based configuration
+        if (config.url) {
+          const url = new URL(config.url)
+          try {
+            console.log(`[MCP] Connecting to MCP Streamable HTTP server: ${config.url}`)
+            const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js')
+            await this.connectTransport(new StreamableHTTPClientTransport(url))
+          } catch (httpError) {
+            // Older servers only speak the deprecated HTTP+SSE transport
+            console.log(`[MCP] Streamable HTTP failed, falling back to SSE: ${config.url}`, httpError)
+            await this.transport.close().catch(() => undefined)
+            const { SSEClientTransport } = require('@modelcontextprotocol/sdk/client/sse.js')
+            await this.connectTransport(new SSEClientTransport(url))
+          }
+        } else if (config.command && config.args) {
+          console.log(`[MCP] Connecting to MCP command server: ${config.command} ${config.args.join(' ')}`)
+          const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js')
+          await this.connectTransport(
+            new StdioClientTransport({
+              command: config.command,
+              args: config.args,
+              env: config.env,
+            }),
+          )
+        }
+
         // Get available tools list
         const toolsResult = await this.client.listTools()
         this.tools = toolsResult.tools.map((tool: any) => {
@@ -104,6 +87,23 @@ export class MCPClient extends EventEmitter {
       this.emit('error', error)
       return false
     }
+  }
+
+  /**
+   * Connect a fresh SDK client over the given transport
+   * A client can only be connected once, so each transport attempt gets its own
+   */
+  private async connectTransport(transport: any): Promise<void> {
+    transport.onerror = (error: Error) => {
+      console.error('[MCP] Transport error:', error)
+    }
+    this.transport = transport
+    const { Client } = require('@modelcontextprotocol/sdk/client/index.js')
+    this.client = new Client({
+      name: 'mqttx-mcp-client',
+      version: '1.0.0',
+    })
+    await this.client.connect(transport)
   }
 
   /**
@@ -158,6 +158,7 @@ export class MCPClient extends EventEmitter {
         name: toolName,
         arguments: toolArgs,
         content: result.content,
+        isError: result.isError,
       }
     } catch (error) {
       console.error(`[MCP] Tool call failed (${toolName}):`, error)
@@ -169,63 +170,6 @@ export class MCPClient extends EventEmitter {
         content: '',
         error: error instanceof Error ? error.message : String(error),
       }
-    }
-  }
-
-  /**
-   * Start MCP server process
-   * @param serverPath Server script path
-   * @returns Started process
-   */
-  startServerProcess(serverPath: string): any {
-    try {
-      const isJs = serverPath.endsWith('.js')
-      const isPy = serverPath.endsWith('.py')
-
-      if (!isJs && !isPy) {
-        throw new Error('[MCP] Server script must be a .js or .py file')
-      }
-
-      const command = isPy ? (process.platform === 'win32' ? 'python' : 'python3') : process.execPath
-
-      const args = [serverPath]
-
-      console.log(`[MCP] Starting MCP server process: ${command} ${args.join(' ')}`)
-
-      this.serverProcess = spawn(command, args, {
-        stdio: 'pipe',
-      })
-
-      this.serverProcess.stdout.on('data', (data: any) => {
-        console.log(`[MCP] MCP server output: ${data}`)
-      })
-
-      this.serverProcess.stderr.on('data', (data: any) => {
-        console.error(`[MCP] MCP server error: ${data}`)
-      })
-
-      this.serverProcess.on('close', (code: number) => {
-        console.log(`[MCP] MCP server process exited with code: ${code}`)
-        this.serverProcess = null
-        this.emit('serverClosed', code)
-      })
-
-      return this.serverProcess
-    } catch (error) {
-      console.error('[MCP] Failed to start MCP server process:', error)
-      this.emit('error', error)
-      return null
-    }
-  }
-
-  /**
-   * Stop MCP server process
-   */
-  stopServerProcess(): void {
-    if (this.serverProcess) {
-      console.log('[MCP] Stopping MCP server process')
-      this.serverProcess.kill()
-      this.serverProcess = null
     }
   }
 

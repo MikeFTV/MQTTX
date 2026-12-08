@@ -1,14 +1,16 @@
 import Vue from 'vue'
 import { TranslateResult } from 'vue-i18n'
 import { IPublishPacket, MqttClient } from 'mqtt'
-import type { AIModel } from '@/utils/ai/copilot'
+import type { AIModel } from '@/utils/ai/models'
+import type { BatchStorageMode } from '@/utils/data'
+import type { AgentReasoning } from '@/utils/ai/reasoning'
 
 declare global {
   type $TSFixed = any
 
   type Theme = 'light' | 'dark' | 'night'
 
-  type Language = 'zh' | 'en' | 'ja' | 'tr' | 'hu'
+  type Language = 'zh' | 'en' | 'ja' | 'tr' | 'hu' | 'ko'
 
   type Protocol = 'ws' | 'wss' | 'mqtt' | 'mqtts'
 
@@ -42,6 +44,7 @@ declare global {
   // Vue
   type VueForm = Vue & {
     validate: (validate: (valid: boolean) => void) => void
+    validateField?: (prop: string | string[], callback?: (errorMessage: string) => void) => void
     clearValidate: () => void
     resetFields: () => void
   }
@@ -81,6 +84,10 @@ declare global {
     [id: string]: {
       client: MqttClient
       subscriptions?: SubscriptionModel[]
+      batchRequested?: boolean
+      batchSelected?: boolean
+      maximumPacketSize?: number
+      responseInformation?: string
     }
   }
   interface App {
@@ -105,7 +112,10 @@ declare global {
     currentConnectionId: string | null
     connectionTreeState: ConnectionTreeStateMap
     jsonHighlight: boolean
-    enableCopilot: boolean
+    enableAgent: boolean
+    agentPermissionMode: 'ask' | 'auto'
+    agentMaxSteps: number
+    agentReasoning: AgentReasoning
     openAIAPIHost: string
     openAIAPIKey: string
     model: AIModel
@@ -115,7 +125,13 @@ declare global {
     connectDatabaseFailMessage: string
     ignoreQoS0Message: boolean
     topicWhitespaceDetection: boolean
+    decompressGzip: boolean
+    batchPublishEnabled: boolean
+    batchStorageMode: BatchStorageMode
+    batchMaxItems: number
+    batchMaxBytes: number
     maxPayloadDisplaySize: number
+    enableHardwareAcceleration: boolean
   }
 
   interface State {
@@ -135,6 +151,10 @@ declare global {
   interface Client {
     readonly id: string
     client: Partial<MqttClient>
+    batchRequested?: boolean
+    batchSelected?: boolean
+    maximumPacketSize?: number
+    responseInformation?: string
   }
 
   interface Message {
@@ -172,6 +192,7 @@ declare global {
     rap?: boolean
     rh?: RetainHandling
     subscriptionIdentifier?: number | null
+    userProperties?: { [key: string]: string | string[] } | null
   }
 
   interface MessageModel {
@@ -185,6 +206,7 @@ declare global {
     color?: string
     properties?: PushPropertiesModel
     meta?: string
+    batch?: boolean
   }
 
   interface MessagePaginationModel {
@@ -203,6 +225,7 @@ declare global {
     topic: string
     qos: QoS
     createAt?: string
+    batch?: boolean
   }
 
   interface HistoryMessagePayloadModel {
@@ -211,6 +234,16 @@ declare global {
     payload: string
     payloadType: string
     createAt?: string
+  }
+
+  // Content of a connection's publish area
+  interface PushMessageModel {
+    topic: string
+    qos: QoS
+    retain: boolean
+    payload: string
+    payloadType: PayloadType
+    batch?: boolean
   }
 
   interface SSLPath {
@@ -236,6 +269,7 @@ declare global {
     id?: string
     lastWillTopic: string
     lastWillPayload: string
+    lastWillPayloadType?: PayloadType
     lastWillQos: QoS
     lastWillRetain: boolean
     properties?: WillPropertiesModel
@@ -413,14 +447,6 @@ declare global {
     fileContent: string
   }
 
-  type CopilotRole = 'user' | 'system' | 'assistant'
-  interface CopilotMessage {
-    id: string
-    role: CopilotRole
-    content: string
-    createAt?: string
-  }
-
   interface AreaLineSeriesData {
     xData: string[]
     seriesData: {
@@ -446,22 +472,11 @@ declare global {
     children?: TopicTreeNode[]
   }
 
-  interface UpdateTopicNodeResult {
-    updatedTree: TopicTreeNode[]
-    updatedNode: TopicTreeNode | null
-  }
-
   interface TopicNodeStats {
     msgTopic: string
     msgCount: number
     lastTime: string
     latestMessage?: MessageModel
-  }
-
-  interface QueuedMessage {
-    connectionId: string
-    updateNodes: TopicTreeNode[]
-    timestamp: number
   }
 
   interface EChartsTreeNode extends TopicTreeNode {

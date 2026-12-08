@@ -41,6 +41,7 @@ const plugins = [
   // syntax into compatible JavaScript for environments that do not support these features.
   '@babel/plugin-proposal-optional-chaining',
   '@babel/plugin-proposal-nullish-coalescing-operator',
+  '@babel/plugin-proposal-logical-assignment-operators',
 ]
 if (process.env.NODE_ENV === 'development') {
   plugins.push('dynamic-import-node')
@@ -48,4 +49,7 @@ if (process.env.NODE_ENV === 'development') {
 module.exports = {
   presets: ['@vue/app'],
   plugins,
+  // Transpiled CommonJS dependencies (zod v4's .cjs build, @vercel/oidc) must stay scripts, otherwise
+  // the injected core-js polyfill imports turn them into ES modules and their `exports` break at runtime.
+  sourceType: 'unambiguous',
 }

@@ -11,130 +11,77 @@
       </div>
       <div class="header-main-content">
         <transition name="el-zoom-in-top" mode="out-in">
-          <div v-if="creatingInTopbar" class="dashboard-create-form" key="create">
-            <el-input
-              ref="newNameInput"
-              size="mini"
-              v-model="newDashboard.name"
-              :placeholder="$t('connections.name')"
-              style="width: 180px; margin-right: 8px"
-            />
-            <el-input
-              size="mini"
-              v-model="newDashboard.description"
-              :placeholder="$t('viewer.description')"
-              style="width: 220px; margin-right: 8px"
-            />
-            <el-button size="mini" type="primary" @click="handleCreateDashboardTopbar">
-              {{ $t('common.save') }}
-            </el-button>
-            <el-button size="mini" @click="cancelCreateTopbar">
-              {{ $t('common.cancel') }}
-            </el-button>
-          </div>
-          <div v-else-if="editingInTopbar" class="dashboard-edit-form" key="edit">
+          <div v-if="editingInTopbar" class="dashboard-edit-form" key="edit">
             <el-input
               ref="editNameInput"
-              size="mini"
+              size="small"
+              class="name-input"
               v-model="editDashboard.name"
               :placeholder="$t('connections.name')"
-              style="width: 180px; margin-right: 8px"
+              @keyup.enter.native="handleSaveDashboardEdit"
+              @keyup.esc.native="cancelEditTopbar"
             />
             <el-input
-              size="mini"
+              size="small"
+              class="description-input"
               v-model="editDashboard.description"
               :placeholder="$t('viewer.description')"
-              style="width: 220px; margin-right: 8px"
+              @keyup.enter.native="handleSaveDashboardEdit"
+              @keyup.esc.native="cancelEditTopbar"
             />
-            <el-button size="mini" type="primary" @click="handleSaveDashboardEdit">
+            <el-button size="small" type="primary" @click="handleSaveDashboardEdit">
               {{ $t('common.save') }}
             </el-button>
-            <el-button size="mini" @click="cancelEditTopbar">
+            <el-button size="small" class="cancel-button" @click="cancelEditTopbar">
               {{ $t('common.cancel') }}
             </el-button>
           </div>
           <div v-else class="dashboard-view-section" key="default">
-            <el-select
-              v-if="!showDashboardsList"
-              v-model="localSelectedDashboardId"
-              size="mini"
-              :placeholder="$t('viewer.dashboard')"
-              @change="$emit('dashboard-selected', $event)"
-              style="width: 180px"
-            >
-              <el-option
-                v-for="dashboard in dashboards"
-                :key="dashboard.id"
-                :label="dashboard.name"
-                :value="dashboard.id"
-              />
-            </el-select>
-            <a
-              v-if="!showDashboardsList && selectedDashboard"
-              href="javascript:;"
-              class="dashboard-edit-icon"
-              style="margin-left: 8px"
-              :title="$t('common.edit') || 'Edit'"
-              @click="toEditDashboard"
-            >
-              <i class="el-icon-edit"></i>
-            </a>
-            <div v-if="!showDashboardsList" class="flex-spacer"></div>
-            <el-button
-              v-if="!showDashboardsList && selectedDashboard"
-              size="mini"
-              type="primary"
-              icon="el-icon-plus"
-              class="add-widget-button"
-              @click="$emit('add-visualization')"
-            >
-              {{ $t('common.new') }}
-            </el-button>
+            <!-- With the list open, its selected row already names the dashboard -->
+            <template v-if="!showDashboardsList">
+              <el-select
+                :value="selectedDashboardId"
+                size="mini"
+                :placeholder="$t('viewer.dashboard')"
+                @change="$emit('dashboard-selected', $event)"
+                style="width: 180px"
+              >
+                <el-option
+                  v-for="dashboard in dashboards"
+                  :key="dashboard.id"
+                  :label="dashboard.name"
+                  :value="dashboard.id"
+                />
+              </el-select>
+              <a
+                v-if="selectedDashboard"
+                href="javascript:;"
+                class="dashboard-edit-icon"
+                :title="$t('common.edit')"
+                @click="toEditDashboard"
+              >
+                <i class="el-icon-edit"></i>
+              </a>
+            </template>
             <TimeRangeSelect
-              v-if="!showDashboardsList && selectedDashboard"
-              v-model="localTimeRangeModel"
+              v-if="selectedDashboard"
+              :value="timeRangeModel"
+              size="mini"
+              compact
+              @range-relative="$emit('time-range-select', $event)"
               :time-range-type="timeRangeType"
               :duration="duration"
-              size="mini"
-              style="margin-left: 8px; width: 200px"
-              @range-relative="$emit('time-range-select', $event)"
             />
-            <template v-else>
-              <div v-if="selectedDashboard" class="topbar-dashboard-view">
-                <div class="dashboard-info-section">
-                  <h2 class="dashboard-title">
-                    {{ selectedDashboard.name }}
-                  </h2>
-                  <a
-                    href="javascript:;"
-                    class="dashboard-edit-icon"
-                    style="margin-left: 8px"
-                    :title="$t('common.edit') || 'Edit'"
-                    @click="toEditDashboard"
-                  >
-                    <i class="el-icon-edit"></i>
-                  </a>
-                </div>
-                <div class="dashboard-actions-section">
-                  <el-button
-                    size="mini"
-                    type="primary"
-                    icon="el-icon-plus"
-                    class="add-widget-button"
-                    @click="$emit('add-visualization')"
-                  >
-                    {{ $t('common.new') }}
-                  </el-button>
-                  <TimeRangeSelect
-                    v-model="localTimeRangeModel"
-                    size="mini"
-                    @range-relative="$emit('time-range-select', $event)"
-                    style="margin-left: 8px; width: 200px"
-                    :show-live-mode="true"
-                  />
-                </div>
-              </div>
-            </template>
+            <div class="flex-spacer"></div>
+            <el-button
+              v-if="selectedDashboard"
+              size="small"
+              class="add-widget-button"
+              icon="el-icon-plus"
+              @click="$emit('add-visualization')"
+            >
+              {{ $t('viewer.addWidget') }}
+            </el-button>
           </div>
         </transition>
       </div>
@@ -153,6 +100,7 @@ import TimeRangeSelect from '@/components/TimeRangeSelect.vue'
 })
 export default class DashboardHeader extends Vue {
   @Prop({ required: true }) showDashboardsList!: boolean
+  @Prop({ required: true }) listOffset!: number
   @Prop({ required: true }) selectedDashboardId!: string | null
   @Prop({ required: true }) dashboards!: DashboardModel[]
   @Prop({ required: true }) selectedDashboard!: DashboardModel | null
@@ -161,47 +109,11 @@ export default class DashboardHeader extends Vue {
   @Prop({ required: true }) duration!: number
   @Prop({ required: true }) isAddingWidget!: boolean
 
-  private creatingInTopbar: boolean = false
-  private editingInTopbar: boolean = false
-  private newDashboard: Partial<DashboardModel> = { name: '', description: '' }
+  private editingInTopbar = false
   private editDashboard: Partial<DashboardModel> = { name: '', description: '' }
 
-  get localSelectedDashboardId(): string | null {
-    return this.selectedDashboardId
-  }
-
-  set localSelectedDashboardId(value: string | null) {
-    this.$emit('update:selectedDashboardId', value)
-  }
-
-  get localTimeRangeModel(): [string, string] {
-    return this.timeRangeModel
-  }
-
-  set localTimeRangeModel(value: [string, string]) {
-    this.$emit('update:timeRangeModel', value)
-  }
-
   get leftValue(): string {
-    return this.showDashboardsList ? '230px' : '0px'
-  }
-
-  private toCreateDashboard() {
-    this.creatingInTopbar = true
-    this.$nextTick(() => {
-      const input = this.$refs.newNameInput as unknown as { focus(): void }
-      input && input.focus && input.focus()
-    })
-  }
-
-  private async handleCreateDashboardTopbar(): Promise<void> {
-    this.$emit('create-dashboard', this.newDashboard)
-    this.cancelCreateTopbar()
-  }
-
-  private cancelCreateTopbar(): void {
-    this.creatingInTopbar = false
-    this.newDashboard = { name: '', description: '' }
+    return this.showDashboardsList ? `${this.listOffset}px` : '0px'
   }
 
   private toEditDashboard(): void {
@@ -240,12 +152,9 @@ export default class DashboardHeader extends Vue {
 
 .dashboard-header {
   position: absolute;
-  height: 59px;
+  height: 48px;
   top: 0;
   right: 0;
-  padding: 16px;
-  background: var(--color-bg-primary);
-  border-bottom: 1px solid var(--color-border-default);
   z-index: 999;
   transition: all 0.3s ease-in-out;
 
@@ -253,17 +162,18 @@ export default class DashboardHeader extends Vue {
     display: flex;
     align-items: center;
     height: 100%;
-    padding: 0 16px;
+    // Lines up with the 12px inset of the widgets below
+    padding: 0 12px;
 
     .sidebar-toggle-button {
       margin-right: 16px;
 
       .icon-show-connections {
-        font-size: 20px;
+        font-size: 18px;
         cursor: pointer;
-        color: var(--color-text-title);
+        color: var(--color-text-default);
         &:hover {
-          color: var(--color-text-title);
+          color: var(--color-main-green);
         }
       }
     }
@@ -277,52 +187,83 @@ export default class DashboardHeader extends Vue {
         flex: 1;
       }
 
-      .dashboard-title {
-        font-size: 16px;
-        font-weight: 600;
-        color: var(--color-text-title);
-        margin: 0;
-      }
-
-      .topbar-dashboard-view {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        width: 100%;
-        .dashboard-info-section {
-          display: flex;
-          align-items: center;
-        }
-
-        .dashboard-actions-section {
-          display: flex;
-          align-items: center;
-        }
-
-        .add-widget-button {
-          flex-shrink: 0;
-        }
-      }
-      .dashboard-create-form,
       .dashboard-view-section,
       .dashboard-edit-form {
         display: flex;
         align-items: center;
         width: 100%;
+        gap: 8px;
       }
+
+      // Same 32px height as the toolbar controls; the gap does the spacing.
+      .dashboard-edit-form {
+        .name-input {
+          width: 200px;
+        }
+        .description-input {
+          flex: 0 1 280px;
+          min-width: 120px;
+        }
+        .el-button {
+          height: 32px;
+          padding: 0 12px;
+          border-radius: 6px;
+          font-size: 13px;
+        }
+        .el-button + .el-button {
+          margin-left: 0;
+        }
+      }
+
+      // Renaming is a secondary action: the pencil is only revealed while the
+      // dashboard switcher is hovered or the pencil is focused.
       .dashboard-edit-icon {
-        color: var(--color-text-tips);
-        transition: 0.2s color ease;
         display: inline-flex;
         align-items: center;
-        height: 20px;
-        line-height: 1;
-        &:hover {
-          color: var(--color-text-title);
+        margin-left: 4px;
+        color: var(--color-text-light);
+        opacity: 0;
+        transition: opacity 0.15s ease, color 0.15s ease;
+
+        &:hover,
+        &:focus {
+          color: var(--color-main-green);
+          opacity: 1;
         }
+
         .el-icon-edit {
-          font-size: 18px;
-          font-weight: 500;
+          font-size: 15px;
+        }
+      }
+      // Hovering the dashboard switcher reveals it.
+      .dashboard-view-section > .el-select:hover + .dashboard-edit-icon {
+        opacity: 1;
+      }
+
+      // Element's small button (1px border, 32px) with the theme's colours.
+      .add-widget-button.el-button,
+      .cancel-button.el-button {
+        flex-shrink: 0;
+        height: 32px;
+        padding: 0 12px;
+        line-height: 30px;
+        border: 1px solid var(--color-border-default);
+        border-radius: 6px;
+        background: var(--color-bg-normal);
+        color: var(--color-text-title);
+        font-size: 13px;
+        font-weight: 500;
+        transition: color 0.15s ease, border-color 0.15s ease;
+
+        i {
+          font-size: 14px;
+        }
+
+        &:hover,
+        &:focus {
+          border-color: var(--color-main-green);
+          background: var(--color-bg-normal);
+          color: var(--color-main-green);
         }
       }
     }

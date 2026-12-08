@@ -2,12 +2,15 @@ import 'core-js'
 import { Command, Option } from 'commander'
 import { getClientId } from './utils/generator'
 import { checkUpdate } from './utils/checkUpdate'
+import { update } from './lib/update'
 import {
   parseNumber,
   parseProtocol,
   parseMQTTVersion,
   parseKeyValues,
+  parseMessage,
   parseQoS,
+  parseQoSValue,
   parseVariadicOfBooleanType,
   parsePubTopic,
   parseFileRead,
@@ -24,7 +27,27 @@ import ls from './lib/ls'
 import { initConfig } from './lib/init'
 import { version } from '../package.json'
 import state from './state'
-import { DEFAULT_MQTT_PUB_MESSAGE } from './utils/constants'
+import {
+  DEFAULT_BATCH_LIMITS,
+  DEFAULT_BATCH_ITEMS,
+  MAX_BATCH_ITEMS,
+  MIN_BATCH_BYTES,
+  MAX_BATCH_BYTES,
+  DEFAULT_MAX_INFLIGHT,
+  DEFAULT_MQTT_PUB_MESSAGE,
+  MAX_INFLIGHT_LIMIT,
+} from './utils/constants'
+
+const utm = '?utm_source=mqttx-cli&utm_medium=referral&utm_campaign='
+const learnMoreText = [
+  '',
+  'Learn more:',
+  '  Docs           https://mqttx.app/docs/cli',
+  `  EMQX Platform  https://www.emqx.com/en/platform${utm}mqttx-cli-to-platform`,
+  `  EMQX Cloud     https://www.emqx.com/en/cloud${utm}mqttx-cli-to-cloud`,
+  `  Device Agent   https://www.emqx.com/en/device-agent${utm}mqttx-cli-to-device-agent`,
+  '                 Connect your devices to your AI brain over MQTT.',
+].join('\n')
 
 export class Commander {
   program: Command
@@ -40,6 +63,7 @@ export class Commander {
       .enablePositionalOptions()
       .allowUnknownOption(false)
       .version(`${version}\nhttps://mqttx.app/changelogs/v${version}`, '-v, --version')
+      .addHelpText('after', learnMoreText)
 
     this.program
       .command('check')
@@ -51,6 +75,15 @@ export class Commander {
       .action(async () => {
         await checkUpdate()
       })
+
+    this.program
+      .command('update')
+      .description('Update MQTTX CLI to the latest version.')
+      .allowUnknownOption(false)
+      .hook('preAction', (thisCommand) => {
+        globalThis.command = thisCommand
+      })
+      .action(update)
 
     this.program
       .command('init')
@@ -106,7 +139,7 @@ export class Commander {
       .option('--rcv-max, --receive-maximum <NUMBER>', 'the receive maximum value', parseNumber)
       .option('--maximum-packet-size <NUMBER>', 'the maximum packet size the client is willing to accept', parseNumber)
       .option('--topic-alias-maximum <NUMBER>', 'the topic alias maximum value', parseNumber)
-      .option('--req-response-info', 'the client requests response information from the server')
+      .option('--req-response-info', 'request and display response information (MQTT 5.0)')
       .option('--no-req-problem-info', 'the client requests problem information from the server')
       .option(
         '-up, --user-properties <USERPROPERTIES...>',
@@ -116,7 +149,7 @@ export class Commander {
       // will message options
       .option('-Wt, --will-topic <TOPIC>', 'the will topic')
       .option('-Wm, --will-message <BODY>', 'the will message')
-      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseNumber)
+      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseQoSValue)
       .option('-Wr, --will-retain', 'send a will retained message')
       // will message properties options of MQTT 5.0
       .option('-Wd, --will-delay-interval <SECONDS>', 'the will delay interval in seconds', parseNumber)
@@ -150,8 +183,13 @@ export class Commander {
       .command('pub')
       .description('Publish a message to a topic.')
       .option('-t, --topic <TOPIC>', 'the message topic', parsePubTopic)
-      .option('-m, --message <BODY>', 'the message body', DEFAULT_MQTT_PUB_MESSAGE)
-      .option('-q, --qos <0/1/2>', 'the QoS of the message', parseNumber, 0)
+      .option(
+        '-m, --message <BODY>',
+        'the message body (repeat -m with -b for each item)',
+        parseMessage,
+        DEFAULT_MQTT_PUB_MESSAGE,
+      )
+      .option('-q, --qos <0/1/2>', 'the QoS of the message', parseQoSValue, 0)
       .option('-r, --retain', 'send a retained message')
       .option('-d, --dup', 'mark as duplicate flag')
       .option('-s, --stdin', 'read the message body from stdin')
@@ -225,7 +263,7 @@ export class Commander {
       .option('--rcv-max, --receive-maximum <NUMBER>', 'the receive maximum value', parseNumber)
       .option('--maximum-packet-size <NUMBER>', 'the maximum packet size the client is willing to accept', parseNumber)
       .option('--topic-alias-maximum <NUMBER>', 'the topic alias maximum value', parseNumber)
-      .option('--req-response-info', 'the client requests response information from the server')
+      .option('--req-response-info', 'request and display response information (MQTT 5.0)')
       .option('--no-req-problem-info', 'the client requests problem information from the server')
       .option(
         '-Cup, --conn-user-properties <USERPROPERTIES...>',
@@ -235,7 +273,7 @@ export class Commander {
       // will message options
       .option('-Wt, --will-topic <TOPIC>', 'the will topic')
       .option('-Wm, --will-message <BODY>', 'the will message')
-      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseNumber)
+      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseQoSValue)
       .option('-Wr, --will-retain', 'send a will retained message')
       // will message properties options of MQTT 5.0
       .option('-Wd, --will-delay-interval <SECONDS>', 'the will delay interval in seconds', parseNumber)
@@ -253,7 +291,29 @@ export class Commander {
         '-lo, --load-options [PATH]',
         'load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json',
       )
-      .option('--file-read <PATH>', 'read the message body from the file', parseFileRead)
+      .option(
+        '--file-read <PATH>',
+        'read a file, one item per line with -b (pipe: --file-read /dev/stdin)',
+        parseFileRead,
+      )
+      .option(
+        '--split [CHARACTER]',
+        'split the input message in a single file by a specified character, default is "\\n"',
+      )
+      .option('-b, --batch', 'send messages in batches (MQTT 5.0 or 3.1.1)')
+      .option(
+        '--batch-max-items <NUMBER>',
+        `maximum items per batch (1-${MAX_BATCH_ITEMS})`,
+        parseNumber,
+        DEFAULT_BATCH_LIMITS.maxItems,
+      )
+      .option(
+        '--batch-max-bytes <SIZE>',
+        `maximum batch payload bytes, including length prefixes (${MIN_BATCH_BYTES}-${MAX_BATCH_BYTES})`,
+        parseNumber,
+        DEFAULT_BATCH_LIMITS.maxBytes,
+      )
+      .option('--batch-negotiate', 'require batch-publish=v1 from the broker (MQTT 5.0)')
       .option(
         '-Pp, --protobuf-path <PATH>',
         'the path to the .proto file that defines the message format for Protocol Buffers (protobuf)',
@@ -357,7 +417,7 @@ export class Commander {
       .option('--rcv-max, --receive-maximum <NUMBER>', 'the receive maximum value', parseNumber)
       .option('--maximum-packet-size <NUMBER>', 'the maximum packet size the client is willing to accept', parseNumber)
       .option('--topic-alias-maximum <NUMBER>', 'the topic alias maximum value', parseNumber)
-      .option('--req-response-info', 'the client requests response information from the server')
+      .option('--req-response-info', 'request and display response information (MQTT 5.0)')
       .option('--no-req-problem-info', 'the client requests problem information from the server')
       .option(
         '-Cup, --conn-user-properties <USERPROPERTIES...>',
@@ -367,7 +427,7 @@ export class Commander {
       // will message options
       .option('-Wt, --will-topic <TOPIC>', 'the will topic')
       .option('-Wm, --will-message <BODY>', 'the will message')
-      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseNumber)
+      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseQoSValue)
       .option('-Wr, --will-retain', 'send a will retained message')
       // will message properties options of MQTT 5.0
       .option('-Wd, --will-delay-interval <SECONDS>', 'the will delay interval in seconds', parseNumber)
@@ -397,6 +457,19 @@ export class Commander {
           .conflicts('fileWrite'),
       )
       .option('--delimiter [CHARACTER]', 'append a delimiter to the end of each message, default is "\\n"')
+      .option('-b, --batch', 'decode batch messages')
+      .option(
+        '--batch-max-items <NUMBER>',
+        `maximum items per batch (1-${MAX_BATCH_ITEMS})`,
+        parseNumber,
+        DEFAULT_BATCH_LIMITS.maxItems,
+      )
+      .option(
+        '--batch-max-bytes <SIZE>',
+        `maximum batch payload bytes, including length prefixes (${MIN_BATCH_BYTES}-${MAX_BATCH_BYTES})`,
+        parseNumber,
+        DEFAULT_BATCH_LIMITS.maxBytes,
+      )
       .option(
         '-Pp, --protobuf-path <PATH>',
         'the path to the .proto file that defines the message format for Protocol Buffers (protobuf)',
@@ -481,7 +554,7 @@ export class Commander {
       // will message options
       .option('-Wt, --will-topic <TOPIC>', 'the will topic')
       .option('-Wm, --will-message <BODY>', 'the will message')
-      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseNumber)
+      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseQoSValue)
       .option('-Wr, --will-retain', 'send a will retained message')
       // will message properties options of MQTT 5.0
       .option('-Wd, --will-delay-interval <SECONDS>', 'the will delay interval in seconds', parseNumber)
@@ -517,6 +590,12 @@ export class Commander {
       .option('-i, --interval <MILLISECONDS>', 'interval of connecting to the broker', parseNumber, 10)
       .option('-im, --message-interval <MILLISECONDS>', 'interval of publishing messages', parseNumber, 1000)
       .option(
+        '--max-inflight <NUMBER>',
+        `the maximum number of unacknowledged messages per connection (1-${MAX_INFLIGHT_LIMIT})`,
+        parseNumber,
+        DEFAULT_MAX_INFLIGHT,
+      )
+      .option(
         '-L, --limit <NUMBER>',
         'the maximum number of messages to publish. a value of 0 means no limit on the number of messages',
         parseNumber,
@@ -528,7 +607,7 @@ export class Commander {
         parsePubTopic,
       )
       .option('-m, --message <BODY>', 'the message body', DEFAULT_MQTT_PUB_MESSAGE)
-      .option('-q, --qos <0/1/2>', 'the QoS of the message', parseNumber, 0)
+      .option('-q, --qos <0/1/2>', 'the QoS of the message', parseQoSValue, 0)
       .option('-r, --retain', 'send a retained message')
       .option('-d, --dup', 'mark as duplicate flag')
       // properties options of MQTT 5.0
@@ -605,7 +684,7 @@ export class Commander {
       // will message options
       .option('-Wt, --will-topic <TOPIC>', 'the will topic')
       .option('-Wm, --will-message <BODY>', 'the will message')
-      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseNumber)
+      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseQoSValue)
       .option('-Wr, --will-retain', 'send a will retained message')
       // will message properties options of MQTT 5.0
       .option('-Wd, --will-delay-interval <SECONDS>', 'the will delay interval in seconds', parseNumber)
@@ -628,6 +707,13 @@ export class Commander {
         '--split [CHARACTER]',
         'split the input message in a single file by a specified character, default is "\\n"',
       )
+      .option('-b, --batch', `send batches of ${DEFAULT_BATCH_ITEMS} items by default`)
+      .option(
+        '-bi, --batch-items <NUMBER>',
+        `items per batch (1-${MAX_BATCH_ITEMS}, requires -b, -L counts packets)`,
+        parseNumber,
+      )
+      .option('--batch-negotiate', 'require batch-publish=v1 from the broker (MQTT 5.0)')
       .option(
         '-S, --payload-size <SIZE>',
         'generate a random payload of specified size (e.g., 1KB, 512B, 2MB); ignored if -m, -s, -M, or --file-read is present',
@@ -721,7 +807,7 @@ export class Commander {
       // will message options
       .option('-Wt, --will-topic <TOPIC>', 'the will topic')
       .option('-Wm, --will-message <BODY>', 'the will message')
-      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseNumber)
+      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseQoSValue)
       .option('-Wr, --will-retain', 'send a will retained message')
       // will message properties options of MQTT 5.0
       .option('-Wd, --will-delay-interval <SECONDS>', 'the will delay interval in seconds', parseNumber)
@@ -739,6 +825,7 @@ export class Commander {
         '-lo, --load-options [PATH]',
         'load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json',
       )
+      .option('-b, --batch', 'count batch items and failed packets')
       .option(
         '-am, --authentication-method <METHOD>',
         'authentication method for MQTT 5.0 enhanced authentication (SCRAM-SHA-1, SCRAM-SHA-256, SCRAM-SHA-512)',
@@ -759,6 +846,12 @@ export class Commander {
       .option('-i, --interval <MILLISECONDS>', 'interval of connecting to the broker', parseNumber, 10)
       .option('-im, --message-interval <MILLISECONDS>', 'interval of publishing messages', parseNumber, 1000)
       .option(
+        '--max-inflight <NUMBER>',
+        `the maximum number of unacknowledged messages per connection (1-${MAX_INFLIGHT_LIMIT})`,
+        parseNumber,
+        DEFAULT_MAX_INFLIGHT,
+      )
+      .option(
         '-L, --limit <NUMBER>',
         'the maximum number of messages to publish. a value of 0 means no limit on the number of messages',
         parseNumber,
@@ -770,7 +863,7 @@ export class Commander {
         parsePubTopic,
         'mqttx/simulate/%sc/%c',
       )
-      .option('-q, --qos <0/1/2>', 'the QoS of the message', parseNumber, 0)
+      .option('-q, --qos <0/1/2>', 'the QoS of the message', parseQoSValue, 0)
       .option('-r, --retain', 'send a retained message')
       .option('-d, --dup', 'mark as duplicate flag')
       // properties options of MQTT 5.0
@@ -826,7 +919,7 @@ export class Commander {
         parseNumber,
         1000,
       )
-      .option('--maximun-reconnect-times <NUMBER>', 'the maximum reconnect times', parseNumber, 10)
+      .option('--maximum-reconnect-times <NUMBER>', 'the maximum reconnect times', parseNumber, 10)
       // connect properties options of MQTT 5.0
       .option('-se, --session-expiry-interval <SECONDS>', 'the session expiry interval in seconds', parseNumber)
       .option('--rcv-max, --receive-maximum <NUMBER>', 'the receive maximum value', parseNumber)
@@ -842,7 +935,7 @@ export class Commander {
       // will message options
       .option('-Wt, --will-topic <TOPIC>', 'the will topic')
       .option('-Wm, --will-message <BODY>', 'the will message')
-      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseNumber)
+      .option('-Wq, --will-qos <0/1/2>', 'the will qos', parseQoSValue)
       .option('-Wr, --will-retain', 'send a will retained message')
       // will message properties options of MQTT 5.0
       .option('-Wd, --will-delay-interval <SECONDS>', 'the will delay interval in seconds', parseNumber)

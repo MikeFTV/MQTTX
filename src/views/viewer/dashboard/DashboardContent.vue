@@ -5,21 +5,19 @@
     </template>
     <template v-else>
       <template v-if="isAddingWidget">
-        <WidgetConfig :initial-widget="editingWidget" @cancel="cancelAddWidget" @save="handleSaveWidgetConfig" />
+        <WidgetConfig
+          :initial-widget="editingWidget"
+          :class="{ 'with-list': showDashboardsList }"
+          @cancel="cancelAddWidget"
+          @save="handleSaveWidgetConfig"
+        />
       </template>
       <template v-else>
-        <div v-if="isEmpty" class="no-dashboards-placeholder">
+        <div v-if="isEmpty" class="dashboard-empty">
+          <i class="el-icon-s-grid"></i>
           <h2>{{ $t('viewer.noDashboards') }}</h2>
-          <p>
-            {{ $t('viewer.createDashboardToGetStarted') }}
-          </p>
-          <el-button
-            type="primary"
-            class="primary-btn"
-            icon="el-icon-plus"
-            style="font-size: 16px; padding: 10px 32px; border-radius: 6px; margin-top: 16px"
-            @click="$emit('create-dashboard')"
-          >
+          <p>{{ $t('viewer.createDashboardToGetStarted') }}</p>
+          <el-button type="primary" icon="el-icon-plus" @click="$emit('create-dashboard')">
             {{ $t('viewer.createDashboard') }}
           </el-button>
         </div>
@@ -29,7 +27,6 @@
           </template>
           <template v-else-if="selectedDashboardHasWidgets">
             <DashboardView
-              :dashboard-id="selectedDashboardId"
               :widgets="dashboardWidgets"
               :time-range="timeRange"
               :time-range-type="timeRangeType"
@@ -39,18 +36,11 @@
               @remove-widget="$emit('remove-widget', $event)"
             />
           </template>
-          <div v-else class="dashboard-placeholder">
+          <div v-else class="dashboard-empty">
+            <i class="el-icon-s-data"></i>
             <h2>{{ $t('viewer.noWidgetsTitle') }}</h2>
-            <p>
-              {{ $t('viewer.noWidgetsHint') }}
-            </p>
-            <el-button
-              type="primary"
-              class="primary-btn"
-              icon="el-icon-plus"
-              style="font-size: 16px; padding: 10px 32px; border-radius: 6px; margin-top: 16px"
-              @click="$emit('add-visualization')"
-            >
+            <p>{{ $t('viewer.noWidgetsHint') }}</p>
+            <el-button type="primary" icon="el-icon-plus" @click="$emit('add-visualization')">
               {{ $t('viewer.addVisualization') }}
             </el-button>
           </div>
@@ -75,6 +65,7 @@ import useServices from '@/database/useServices'
 export default class DashboardContent extends Vue {
   @Prop({ required: true }) loadingState!: { initializing: boolean; widgets: boolean }
   @Prop({ required: true }) showDashboardsList!: boolean
+  @Prop({ required: true }) listOffset!: number
   @Prop({ required: true }) selectedDashboardId!: string | null
   @Prop({ required: true }) dashboardWidgets!: WidgetModel[]
   @Prop({ required: true }) timeRange!: [string, string]
@@ -86,7 +77,7 @@ export default class DashboardContent extends Vue {
   @Prop({ default: null }) editingWidget!: WidgetModel | null
 
   get detailLeftValue(): string {
-    return this.showDashboardsList ? '230px' : '0px'
+    return this.showDashboardsList ? `${this.listOffset}px` : '0px'
   }
 
   private cancelAddWidget(): void {
@@ -104,8 +95,6 @@ export default class DashboardContent extends Vue {
     }
     this.$emit('cancel-add')
   }
-
-  // Note: onEditWidget, onRemoveWidget are emitted to parent
 }
 </script>
 
@@ -114,8 +103,8 @@ export default class DashboardContent extends Vue {
 @import '~@/assets/scss/mixins.scss';
 
 .dashboards-view {
-  height: calc(100% - 59px);
-  margin-top: 59px;
+  height: calc(100% - 48px);
+  margin-top: 48px;
   overflow: auto;
   transition: all 0.3s ease-in-out;
 }
@@ -124,57 +113,48 @@ export default class DashboardContent extends Vue {
   margin-top: 0;
 }
 
-.dashboard-skeleton-page {
-  margin: 30px;
-  overflow-x: hidden;
-}
-
+.dashboard-skeleton-page,
 .widget-skeleton-page {
-  margin: 30px;
+  margin: 12px; // Match the widget grid inset.
   overflow-x: hidden;
 }
 
-.dashboard-placeholder {
+.dashboard-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   height: 100%;
   padding: 24px;
-  color: var(--color-text-title);
+  text-align: center;
+  color: var(--color-text-default);
+
+  > i {
+    font-size: 32px;
+    color: var(--color-text-light);
+    margin-bottom: 12px;
+  }
 
   h2 {
-    margin: 0 0 8px 0;
-    font-size: 16px;
+    margin: 0 0 8px;
+    font-size: 15px;
     font-weight: 600;
     color: var(--color-text-title);
   }
 
   p {
-    margin: 0;
+    margin: 0 0 16px;
+    max-width: 420px;
+    font-size: 13px;
     color: var(--color-text-light);
   }
-}
 
-.no-dashboards-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  padding: 24px;
-  color: var(--color-text-title);
-
-  h2 {
-    margin: 0 0 8px 0;
-    font-size: 16px;
-    font-weight: 600;
-    color: var(--color-text-title);
-  }
-
-  p {
-    margin: 0;
-    color: var(--color-text-light);
+  .el-button--primary {
+    height: 32px;
+    padding: 0 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
   }
 }
 </style>

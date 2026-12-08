@@ -45,7 +45,7 @@
         </div>
         <el-card shadow="never" class="info-body item-card">
           <el-row :gutter="10">
-            <el-col :span="22">
+            <el-col :span="15">
               <el-form-item label-width="93px" :label="$t('connections.name')" prop="name">
                 <el-autocomplete
                   v-if="oper === 'create'"
@@ -57,6 +57,26 @@
                 >
                 </el-autocomplete>
                 <el-input v-else size="mini" v-model.trim="record.name"></el-input>
+              </el-form-item>
+            </el-col>
+            <el-col :span="7">
+              <el-form-item label-width="0" prop="parentId">
+                <el-select
+                  size="mini"
+                  filterable
+                  clearable
+                  v-model="record.parentId"
+                  :placeholder="$t('connections.collection')"
+                  :aria-label="$t('connections.collection')"
+                  @visible-change="$event && loadCollectionOptions()"
+                >
+                  <el-option
+                    v-for="collection in collectionOptions"
+                    :key="collection.id"
+                    :label="collection.label"
+                    :value="collection.id"
+                  ></el-option>
+                </el-select>
               </el-form-item>
             </el-col>
             <el-col :span="2">
@@ -155,7 +175,12 @@
             <el-col :span="2"></el-col>
             <el-col :span="22">
               <el-form-item label-width="93px" label="SSL/TLS" prop="ssl">
-                <el-switch v-model="record.ssl" active-color="#13ce66" inactive-color="#A2A9B0" @change="handleSSL">
+                <el-switch
+                  v-model="record.ssl"
+                  active-color="var(--color-action-green)"
+                  inactive-color="#A2A9B0"
+                  @change="handleSSL"
+                >
                 </el-switch>
               </el-form-item>
             </el-col>
@@ -168,7 +193,11 @@
                   label-width="93px"
                   prop="rejectUnauthorized"
                 >
-                  <el-switch v-model="record.rejectUnauthorized" active-color="#13ce66" inactive-color="#A2A9B0">
+                  <el-switch
+                    v-model="record.rejectUnauthorized"
+                    active-color="var(--color-action-green)"
+                    inactive-color="#A2A9B0"
+                  >
                   </el-switch>
                   <el-tooltip
                     class="tooltip-secure"
@@ -194,8 +223,8 @@
               <el-col :span="22">
                 <el-form-item label-width="93px" :label="$t('connections.certType')" prop="certType">
                   <el-radio-group v-model="record.certType">
-                    <el-radio label="server">CA signed server certificate</el-radio>
-                    <el-radio label="self">CA or Self signed certificates</el-radio>
+                    <el-radio label="server">{{ $t('connections.certServerSigned') }}</el-radio>
+                    <el-radio label="self">{{ $t('connections.certSelfSigned') }}</el-radio>
                   </el-radio-group>
                 </el-form-item>
               </el-col>
@@ -208,7 +237,7 @@
         <transition-group name="el-zoom-in-top">
           <template v-if="record.certType === 'self'">
             <div key="title" class="info-header">
-              <h3>Certificates</h3>
+              <h3>{{ $t('connections.certificates') }}</h3>
             </div>
             <el-card key="content" shadow="never" class="info-body item-card">
               <el-row :gutter="10">
@@ -304,7 +333,12 @@
               >
               <el-col :span="22">
                 <el-form-item :label="$t('connections.autoReconnect')" prop="reconnect">
-                  <el-switch v-model="record.reconnect" active-color="#13ce66" inactive-color="#A2A9B0"> </el-switch>
+                  <el-switch
+                    v-model="record.reconnect"
+                    active-color="var(--color-action-green)"
+                    inactive-color="#A2A9B0"
+                  >
+                  </el-switch>
                 </el-form-item>
               </el-col>
               <el-col :span="2"></el-col>
@@ -329,7 +363,7 @@
                 <el-form-item :label="record.mqttVersion === '5.0' ? 'Clean Start' : 'Clean Session'" prop="clean">
                   <el-switch
                     v-model="record.clean"
-                    active-color="#13ce66"
+                    active-color="var(--color-action-green)"
                     inactive-color="#A2A9B0"
                     @change="handleClean"
                   >
@@ -401,7 +435,7 @@
                   <el-form-item :label="$t('connections.requestResponseInformation')" prop="requestResponseInformation">
                     <el-switch
                       v-model="record.properties.requestResponseInformation"
-                      active-color="#13ce66"
+                      active-color="var(--color-action-green)"
                       inactive-color="#A2A9B0"
                     >
                     </el-switch>
@@ -412,7 +446,7 @@
                   <el-form-item :label="$t('connections.requestProblemInformation')" prop="requestProblemInformation">
                     <el-switch
                       v-model="record.properties.requestProblemInformation"
-                      active-color="#13ce66"
+                      active-color="var(--color-action-green)"
                       inactive-color="#A2A9B0"
                     >
                     </el-switch>
@@ -443,7 +477,11 @@
         <el-card v-if="record.mqttVersion === '5.0' && advancedVisible" shadow="never" class="info-body item-card">
           <el-row :gutter="20">
             <el-col :span="22">
-              <KeyValueEditor :title="$t('connections.userProperties')" v-model="record.properties.userProperties" />
+              <KeyValueEditor
+                class="user-properties-editor"
+                :title="$t('connections.userProperties')"
+                v-model="record.properties.userProperties"
+              />
             </el-col>
           </el-row>
         </el-card>
@@ -482,7 +520,11 @@
               <el-col :span="2"></el-col>
               <el-col :span="22">
                 <el-form-item label-width="160px" :label="$t('connections.willRetain')" prop="will.lastWillRetain">
-                  <el-switch v-model="record.will.lastWillRetain" active-color="#13ce66" inactive-color="#A2A9B0">
+                  <el-switch
+                    v-model="record.will.lastWillRetain"
+                    active-color="var(--color-action-green)"
+                    inactive-color="#A2A9B0"
+                  >
                   </el-switch>
                 </el-form-item>
               </el-col>
@@ -498,17 +540,23 @@
                     <Editor
                       ref="lastWillPayload"
                       id="lastWillPayload"
-                      :lang="payloadType"
+                      :lang="willPayloadLang"
                       :fontSize="12"
                       v-model="record.will.lastWillPayload"
                       scrollbar-status="auto"
                     />
                   </div>
-                  <div class="lang-type">
-                    <el-radio-group v-model="payloadType">
-                      <el-radio label="json">JSON</el-radio>
-                      <el-radio label="plaintext">Plaintext</el-radio>
-                    </el-radio-group>
+                  <div class="lang-type will-payload-type">
+                    <el-select
+                      size="mini"
+                      v-model="record.will.lastWillPayloadType"
+                      class="will-payload-type-select"
+                      @change="handleWillPayloadTypeChange"
+                    >
+                      <el-option-group :label="$t('connections.willPayloadType')">
+                        <el-option v-for="type in payloadTypeOptions" :key="type" :value="type"> </el-option>
+                      </el-option-group>
+                    </el-select>
                   </div>
                 </el-form-item>
               </el-col>
@@ -524,7 +572,7 @@
                   >
                     <el-switch
                       v-model="record.will.properties.payloadFormatIndicator"
-                      active-color="#13ce66"
+                      active-color="var(--color-action-green)"
                       inactive-color="#A2A9B0"
                     >
                     </el-switch>
@@ -621,9 +669,12 @@ import useServices from '@/database/useServices'
 import { emptyToNull } from '@/utils/handleString'
 import { getClientId } from '@/utils/idGenerator'
 import { getMQTTProtocol, getDefaultRecord } from '@/utils/mqttUtils'
+import { payloadTypeOptions, payloadTypeToEditorLang, validatePayloadByType } from '@/utils/payloadEncoder'
 import Editor from '@/components/Editor.vue'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import { LeftValues } from '@/utils/styles'
+import { parseCloudConnection } from '@/utils/cloudConnection'
+import { sortConnectionTree } from '@/utils/connections'
 
 @Component({
   components: {
@@ -647,8 +698,9 @@ export default class ConnectionForm extends Vue {
 
   private willMessageVisible = true
   private advancedVisible = true
-  private payloadType = 'plaintext'
+  private payloadTypeOptions: PayloadType[] = payloadTypeOptions
   private suggestConnections: ConnectionModel[] | [] = []
+  private collectionOptions: { id: string; label: string }[] = []
   private oldName = ''
 
   private defaultRecord: ConnectionModel = getDefaultRecord()
@@ -663,8 +715,19 @@ export default class ConnectionForm extends Vue {
     }
   }
 
+  @Watch('$route.query.parentId')
+  private handleDefaultCollectionChange() {
+    if (this.oper !== 'create') return
+    const { parentId } = this.$route.query
+    this.record.parentId = typeof parentId === 'string' ? parentId : null
+  }
+
   get clientIdWithTime() {
     return this.record.clientIdWithTime
+  }
+
+  get willPayloadLang(): string {
+    return payloadTypeToEditorLang(this.record.will?.lastWillPayloadType ?? 'Plaintext')
   }
 
   get rules() {
@@ -676,7 +739,23 @@ export default class ConnectionForm extends Vue {
       path: [{ required: true, message: this.$t('common.inputRequired') }],
       host: [{ required: true, message: this.$t('common.inputRequired') }],
       port: [{ required: true, message: this.$t('common.inputRequired') }],
+      // No trigger: Monaco does not fire blur/change events.
+      // Runs on save and when the payload format changes.
+      'will.lastWillPayload': [{ validator: this.validateWillPayload }],
     }
+  }
+
+  private validateWillPayload(rule: FormRule, value: string, callback: (error?: Error) => void) {
+    const reason = validatePayloadByType(value, this.record.will?.lastWillPayloadType ?? 'Plaintext')
+    if (reason) {
+      callback(new Error(`${this.$t('connections.willPayloadTypeError')} ${reason}`))
+      return
+    }
+    callback()
+  }
+
+  private handleWillPayloadTypeChange() {
+    this.vueForm.validateField?.('will.lastWillPayload')
   }
 
   get vueForm(): VueForm {
@@ -721,7 +800,7 @@ export default class ConnectionForm extends Vue {
 
   private async saveData() {
     const { connectionService } = useServices()
-    const data = { ...this.record }
+    const data = { ...this.record, parentId: this.record.parentId || null }
     let res: ConnectionModel | undefined = undefined
     data.properties = emptyToNull(data.properties)
 
@@ -886,11 +965,31 @@ export default class ConnectionForm extends Vue {
     }
   }
 
-  private async loadSuggestConnections(reload: boolean = false): Promise<void> {
+  private async loadSuggestConnections(reload = false): Promise<void> {
     const { connectionService } = useServices()
     const res: ConnectionModel[] | undefined = await connectionService.getLeatests()
     if (res) {
       this.suggestConnections = res
+    }
+  }
+
+  private async loadCollectionOptions() {
+    const { collectionService } = useServices()
+    const tree = (await collectionService.getAll()) ?? []
+    const options: { id: string; label: string }[] = []
+    const visit = (nodes: ConnectionModelTree[], path: string[]) => {
+      sortConnectionTree(nodes)
+      for (const node of nodes) {
+        if (!node.isCollection) continue
+        const labels = [...path, node.name]
+        options.push({ id: node.id, label: labels.join(' / ') })
+        visit(node.children, labels)
+      }
+    }
+    visit(tree, [])
+    this.collectionOptions = options
+    if (this.record.parentId && !options.some(({ id }) => id === this.record.parentId)) {
+      this.record.parentId = null
     }
   }
 
@@ -918,18 +1017,30 @@ export default class ConnectionForm extends Vue {
     }
   }
 
-  private initRecord() {
+  private async initRecord() {
     const { id } = this.$route.params
     if (this.oper === 'create') {
       this.record = _.cloneDeep(this.defaultRecord)
+      this.handleDefaultCollectionChange()
+      const { cloudConnection } = this.$route.query
+      if (typeof cloudConnection === 'string') {
+        try {
+          const connection = parseCloudConnection(JSON.parse(cloudConnection))
+          Object.assign(this.record, connection)
+          this.handleProtocol(connection.protocol)
+        } catch {
+          this.$message.error(String(this.$t('cloud.errors.OPERATION_DENIED')))
+        }
+      }
     } else if (this.oper === 'edit' && id !== '0') {
-      this.loadDetail(id)
+      await this.loadDetail(id)
     }
   }
 
   private async created() {
+    await this.initRecord()
+    await this.loadCollectionOptions()
     await this.loadSuggestConnections()
-    this.initRecord()
     this.advancedVisible = this.getterAdvancedVisible
     this.willMessageVisible = this.getterWillMessageVisible
   }
@@ -942,6 +1053,9 @@ export default class ConnectionForm extends Vue {
 .connection-form {
   padding: 0 16px;
   .topbar {
+    @include flex-space-between;
+    min-height: 60px;
+    padding: 0 16px;
     -webkit-app-region: drag;
     a {
       -webkit-app-region: no-drag;
@@ -950,7 +1064,7 @@ export default class ConnectionForm extends Vue {
       .connect-btn-group {
         display: flex;
         align-items: center;
-        background: var(--color-main-green);
+        background: var(--color-action-green);
         border-radius: 8px;
         overflow: hidden;
 
@@ -958,7 +1072,7 @@ export default class ConnectionForm extends Vue {
           padding: 0 16px;
           height: 32px;
           line-height: 32px;
-          color: #fff;
+          color: var(--color-action-foreground);
           font-size: 13px;
           font-weight: 500;
           transition: background 0.2s ease;
@@ -975,7 +1089,7 @@ export default class ConnectionForm extends Vue {
           padding: 0 10px;
           height: 32px;
           border-left: 1px solid rgba(255, 255, 255, 0.2);
-          color: #fff;
+          color: var(--color-action-foreground);
           transition: background 0.2s ease;
 
           &:hover {
@@ -1034,21 +1148,41 @@ export default class ConnectionForm extends Vue {
       border-top-left-radius: 4px;
       border-top-right-radius: 4px;
     }
+    .will-payload-box .el-form-item__error {
+      // Flow below the format bar instead of overlapping the editor
+      position: static;
+      padding-top: 4px;
+    }
+    .lang-type.will-payload-type {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 0px 6px 0px 12px;
+      .will-payload-type-select {
+        width: 118px;
+        .el-input__inner {
+          height: 26px;
+          line-height: 26px;
+          border: none;
+          background: transparent;
+          text-align: right;
+          padding-right: 26px;
+        }
+        .el-input__icon {
+          line-height: 26px;
+        }
+      }
+    }
     .content-type-item {
       margin-top: 8px;
     }
-    .key-value-editor {
+    .user-properties-editor {
       padding-left: 12px;
     }
     @include editor-lang-type;
   }
   .info-header {
-    a.collapse-btn {
-      color: var(--color-text-light);
-      font-size: 1rem;
-      position: relative;
-      top: 1px;
-    }
+    @include collapse-btn-icon;
     @include collapse-btn-transform(0deg, 180deg);
   }
   .item-secure {

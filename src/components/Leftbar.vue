@@ -13,6 +13,12 @@
       </div>
     </section>
     <section v-if="!isNewWindow" class="leftbar-bottom">
+      <div class="leftbar-item agent-item" :class="{ active: isAgentActive, disabled: !enableAgent }">
+        <a href="javascript:;" :title="agentTitle" @click="openAgent">
+          <agent-icon :size="22" :colored="enableAgent && isAgentActive" />
+          <i v-if="agentStatus !== 'idle'" class="agent-dot" :class="agentStatus"></i>
+        </a>
+      </div>
       <div v-for="item in bottomItems" :key="item.path" :class="['leftbar-item', { active: isActive(item) }]">
         <a href="javascript:;" @click="routeToPage(item.path)">
           <i :class="['iconfont', item.icon]"></i>
@@ -26,6 +32,8 @@
 import { Component, Vue } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
 import gaCustomLinks from '@/utils/gaCustomLinks'
+import { globalEventBus } from '@/utils/globalEventBus'
+import AgentIcon from '@/components/agent/AgentIcon.vue'
 
 interface MenuItem {
   path: string
@@ -34,9 +42,10 @@ interface MenuItem {
   query?: { [key: string]: string }
 }
 
-@Component
+@Component({ components: { AgentIcon } })
 export default class Leftbar extends Vue {
   @Getter('currentLang') private getterLang!: Language
+  @Getter('enableAgent') private enableAgent!: boolean
 
   private menuItems: MenuItem[] = [
     { path: '/recent_connections', icon: 'icon-connections', name: 'Connections' },
@@ -44,6 +53,7 @@ export default class Leftbar extends Vue {
     { path: '/viewer', icon: 'icon-tree-view' },
     { path: '/script', icon: 'icon-script' },
     { path: '/log', icon: 'icon-log' },
+    { path: '/cloud', icon: 'icon-server' },
   ]
 
   private bottomItems: MenuItem[] = [
@@ -52,8 +62,44 @@ export default class Leftbar extends Vue {
     { path: '/about', icon: 'icon-about' },
   ]
 
+  private agentStatus: 'idle' | 'running' | 'waiting' = 'idle'
+
+  get isAgentActive(): boolean {
+    return this.$route.name === 'Agent'
+  }
+
+  private openAgent() {
+    // The panel is not mounted while the Agent is disabled, so send the user to the switch in Settings
+    if (!this.enableAgent) {
+      if (this.$route.name !== 'Settings') this.$router.push({ name: 'Settings' })
+      return
+    }
+    if (this.$route.name !== 'Agent') this.$router.push({ name: 'Agent' }).catch(() => {})
+  }
+
+  get agentTitle(): string {
+    if (!this.enableAgent) return this.$t('agent.disabledTip') as string
+    return `${this.$t('agent.title')} (${this.agentShortcut})`
+  }
+
+  private onAgentStatus({ running, awaiting }: { running: boolean; awaiting: boolean }) {
+    this.agentStatus = awaiting ? 'waiting' : running ? 'running' : 'idle'
+  }
+
+  created() {
+    globalEventBus.on('agent:status', this.onAgentStatus)
+  }
+
+  beforeDestroy() {
+    globalEventBus.off('agent:status', this.onAgentStatus)
+  }
+
   get siteLink(): string {
     return gaCustomLinks(this.getterLang).leftBarLogo
+  }
+
+  get agentShortcut(): string {
+    return process.platform === 'darwin' ? '⌘J' : 'Ctrl+J'
   }
 
   get isNewWindow(): boolean {
@@ -138,19 +184,23 @@ export default class Leftbar extends Vue {
         transform: translateY(-50%) scaleY(0);
         width: 3px;
         height: 20px;
-        background: var(--color-main-green);
+        background: var(--color-leftbar-active);
         border-radius: 0 2px 2px 0;
         transition: transform 0.2s ease;
       }
     }
     &.active a {
-      background: linear-gradient(135deg, var(--color-bg-leftbar_item) 0%, rgba(16, 185, 129, 0.15) 100%);
+      background: linear-gradient(
+        135deg,
+        var(--color-bg-leftbar_item) 0%,
+        color-mix(in srgb, var(--color-leftbar-active) 15%, transparent) 100%
+      );
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
       &::before {
         transform: translateY(-50%) scaleY(1);
       }
       .iconfont {
-        color: var(--color-main-green);
+        color: var(--color-leftbar-active);
       }
     }
     a:hover {
@@ -162,6 +212,31 @@ export default class Leftbar extends Vue {
     }
     &:last-child {
       margin-bottom: 0px;
+    }
+    &.agent-item a {
+      position: relative;
+    }
+    &.agent-item.disabled a {
+      color: var(--color-text-light);
+      opacity: 0.5;
+      &:hover {
+        transform: none;
+      }
+    }
+    .agent-dot {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      border: 2px solid var(--color-bg-leftbar_bottom);
+      &.running {
+        background: var(--color-main-green);
+      }
+      &.waiting {
+        background: #e6a23c;
+      }
     }
   }
   .app-logo {

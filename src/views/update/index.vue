@@ -2,7 +2,7 @@
   <div class="update">
     <el-dialog
       custom-class="update-dialog"
-      :title="$t('update.updateTitle')"
+      :title="`${$t('update.updateTitle')} ${version}`"
       :visible.sync="showDialog"
       :width="dialogWidth"
       :close-on-click-modal="false"
@@ -48,6 +48,7 @@
 import { Component, Ref, Vue } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
 import { updateChecker } from '@/main/updateChecker'
+import { sanitizeHtml } from '@/utils/sanitizeHtml'
 import { ipcRenderer } from 'electron'
 
 const Store = require('electron-store')
@@ -59,14 +60,14 @@ export default class Update extends Vue {
   @Getter('currentLang') private getterLang!: Language
   @Getter('autoCheck') private autoCheck!: boolean
   @Ref('detail_display') private detail_display!: HTMLDivElement
-  private showDialog: boolean = false
-  private progressVisible: boolean = false
-  private version: string = ''
-  private detail: string = ''
-  private progress: number = 0
-  private downloaded: boolean = false
-  private dialogWidth: string = '960px'
-  private dialogHeight: string = '450px'
+  private showDialog = false
+  private progressVisible = false
+  private version = ''
+  private detail = ''
+  private progress = 0
+  private downloaded = false
+  private dialogWidth = '960px'
+  private dialogHeight = '450px'
 
   private goToLink(url: string) {
     const windowUrl = window.open(url)
@@ -139,7 +140,7 @@ export default class Update extends Vue {
   private async updateCheck(auto: boolean) {
     let res = await updateChecker(auto)
     if (res && typeof res !== 'boolean') {
-      this.detail = res.detail
+      this.detail = sanitizeHtml(res.detail || '')
       this.version = res.version
       this.showDialog = true
       this.handleATags()
@@ -155,15 +156,11 @@ export default class Update extends Vue {
     if (this.autoCheck) {
       await this.updateCheck(true)
     }
-    window.addEventListener('resize', () => {
-      this.setDialogSize()
-    })
+    window.addEventListener('resize', this.setDialogSize)
   }
 
   private beforeDestroy() {
-    window.removeEventListener('resize', () => {
-      this.setDialogSize()
-    })
+    window.removeEventListener('resize', this.setDialogSize)
   }
 }
 </script>
@@ -219,6 +216,10 @@ export default class Update extends Vue {
   .text-content {
     color: var(--color-text-default);
     padding-bottom: 0.3rem;
+    img {
+      max-width: 100%;
+      height: auto;
+    }
     .icon.icon-link {
       display: none;
     }

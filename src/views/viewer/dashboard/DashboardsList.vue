@@ -4,7 +4,7 @@
       <h1 class="dashboard-titlebar">{{ $t('viewer.dashboards') }}</h1>
       <div class="dashboard-tailbar">
         <el-tooltip placement="bottom" :open-delay="500" :content="$t('viewer.createDashboard')">
-          <a href="javascript:;" class="new-button" @click="createDashboard" style="margin-left: 8px">
+          <a href="javascript:;" class="new-button" @click="createDashboard">
             <i class="iconfont icon-create-new"></i>
           </a>
         </el-tooltip>
@@ -16,48 +16,49 @@
       </div>
     </div>
     <div class="dashboards-list">
-      <template v-if="!isLoadingData">
-        <el-tree
-          :indent="4"
-          draggable
-          ref="tree"
-          :data="dashboards"
-          :current-node-key="selectedId"
-          node-key="id"
-          highlight-current
-          @node-drop="handleDrop"
-          @node-click="handleNodeClick"
-          :allow-drop="allowDrop"
-        >
-          <template #default="{ node, data }">
-            <span class="custom-tree-node">
-              <div
-                class="dashboard-item"
-                :class="{ selected: selectedId === data.id }"
-                @contextmenu.prevent="openContextMenu(data, $event)"
+      <el-tree
+        :indent="4"
+        draggable
+        ref="tree"
+        :data="dashboards"
+        :current-node-key="selectedId"
+        node-key="id"
+        highlight-current
+        @node-drop="handleDrop"
+        @node-click="handleNodeClick"
+        :allow-drop="allowDrop"
+        :allow-drag="allowDrag"
+      >
+        <template #default="{ node, data }">
+          <span class="custom-tree-node">
+            <div
+              class="dashboard-item"
+              :class="{ 'menu-open': menuVisible && menuTargetId === data.id }"
+              :title="rowTitle(data)"
+              @contextmenu.prevent="openMenuAt(data, $event)"
+            >
+              <span class="dashboard-name">{{ data.name }}</span>
+              <button
+                type="button"
+                class="dashboard-oper-trigger row-action-trigger"
+                :class="{ 'menu-open': menuVisible && menuTargetId === data.id }"
+                :aria-label="$t('viewer.dashboardMenu')"
+                :title="$t('viewer.dashboardMenu')"
+                @click.stop="openMenuFromButton(data, $event)"
+                @mousedown.stop="onOperPointerDown"
               >
-                <div class="dashboard-icon">
-                  <i class="iconfont icon-bytes-statistics"></i>
-                </div>
-                <div class="client-info">
-                  <el-tooltip :content="`${data.name}`" :open-delay="500" placement="top">
-                    <div class="client-name">{{ data.name }}</div>
-                  </el-tooltip>
-                </div>
-              </div>
-            </span>
-          </template>
-        </el-tree>
-      </template>
-      <template v-else>
-        <el-skeleton class="dashboards-list-skeleton" :row="8" animated />
-      </template>
-      <contextmenu :visible.sync="showContextmenu" v-bind="contextmenuConfig">
+                <i class="iconfont icon-more"></i>
+              </button>
+            </div>
+          </span>
+        </template>
+      </el-tree>
+      <contextmenu :visible.sync="menuVisible" v-bind="menuConfig" :anchor="menuAnchor">
         <a href="javascript:;" class="context-menu__item" @click="handleEdit">
-          <i class="iconfont icon-edit"></i>Edit
+          <i class="iconfont icon-edit"></i>{{ $t('common.edit') }}
         </a>
         <a href="javascript:;" class="context-menu__item danger" @click="handleDelete">
-          <i class="iconfont icon-delete"></i>Delete
+          <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
         </a>
       </contextmenu>
     </div>
@@ -67,41 +68,129 @@
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import Contextmenu from '@/components/Contextmenu.vue'
+import getContextmenuPosition from '@/utils/getContextmenuPosition'
 import '@/assets/font/iconfont'
+
+// Estimate for the right-click path, which places before the menu renders.
+const MENU_WIDTH = 140
+const MENU_HEIGHT = 90
 
 @Component({
   components: { Contextmenu },
 })
 export default class DashboardsList extends Vue {
-  private isLoadingData: boolean = false
   @Prop({ type: Array, default: () => [] }) readonly dashboards!: DashboardModel[]
   @Prop({ type: String, default: null }) readonly selectedId!: string | null
 
-  // context menu state
-  private showContextmenu: boolean = false
-  private selectedDashboardForMenu: DashboardModel | null = null
-  private contextmenuConfig: ContextmenuModel = { top: 0, left: 0 }
+  // === ROW MENU ===
+  private menuVisible = false
+  private menuConfig: ContextmenuModel = { top: 0, left: 0 }
+  // The row the open menu acts on; cleared when the menu closes.
+  private menuTargetId: string | null = null
+  private menuAnchor: DOMRect | null = null
 
-  private selectDashboard(dashboard: DashboardModel) {
-    this.$emit('dashboard-selected', dashboard)
+  /**
+   * True while a press that started on the ⋯ button is still held, so the tree
+   * does not turn that press into a row drag (see `allowDrag`).
+   */
+  private operPointerActive = false
+
+  @Watch('menuVisible')
+  private onMenuVisibleChanged(visible: boolean) {
+    if (!visible) {
+      this.menuTargetId = null
+      this.menuAnchor = null
+    }
   }
 
   private createDashboard() {
     this.$emit('create-dashboard')
   }
 
-  public upsertDashboard(dashboard: DashboardModel, selectAfter: boolean = false) {
-    if (!dashboard || !dashboard.id) return
-    this.$emit('upsert', { dashboard, selectAfter })
+  /** Right-click on a row: open at the pointer, or close if already open. */
+  private openMenuAt(row: DashboardModel, event: MouseEvent): void {
+    if (this.closeMenuIfOpen()) return
+
+    const { x, y } = getContextmenuPosition(event, MENU_WIDTH, MENU_HEIGHT)
+    this.menuConfig.left = x
+    this.menuConfig.top = y
+    this.menuAnchor = null
+    this.menuTargetId = row.id || null
+    this.menuVisible = true
+  }
+
+  private openMenuFromButton(row: DashboardModel, event: MouseEvent): void {
+    if (this.closeMenuIfOpen()) return
+
+    this.menuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    this.menuTargetId = row.id || null
+    this.menuVisible = true
+  }
+
+  /** A second right-click / ⋯ click closes the open menu. */
+  private closeMenuIfOpen(): boolean {
+    if (!this.menuVisible) return false
+    this.menuVisible = false
+    return true
+  }
+
+  private get menuTarget(): DashboardModel | null {
+    return this.dashboards.find((dashboard) => dashboard.id === this.menuTargetId) || null
+  }
+
+  /** Closes the menu first, then emits the row event with the same payload as before. */
+  private handleEdit(): void {
+    const target = this.menuTarget
+    this.menuVisible = false
+    if (target) this.$emit('edit-dashboard', target)
+  }
+
+  private handleDelete(): void {
+    const target = this.menuTarget
+    this.menuVisible = false
+    if (target) this.$emit('delete-dashboard', target)
+  }
+
+  private onOperPointerDown(): void {
+    this.operPointerActive = true
+  }
+
+  private onDocumentMouseUp(): void {
+    this.operPointerActive = false
+  }
+
+  private mounted() {
+    document.addEventListener('mouseup', this.onDocumentMouseUp)
+  }
+
+  private beforeDestroy() {
+    document.removeEventListener('mouseup', this.onDocumentMouseUp)
+  }
+
+  /**
+   * Native tooltip for a row: the description is only shown on hover, so the
+   * row itself stays a single line.
+   */
+  private rowTitle(dashboard: DashboardModel): string {
+    const description = (dashboard.description || '').trim()
+    return description ? `${dashboard.name}\n${description}` : dashboard.name
   }
 
   private handleNodeClick(data: DashboardModel) {
     if (this.selectedId === data.id) return
-    this.selectDashboard(data)
+    this.$emit('dashboard-selected', data)
   }
 
   private allowDrop(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'next') {
     return type !== 'inner'
+  }
+
+  /**
+   * Element starts a row drag from the node content. A press that began on the
+   * ⋯ button must only open the menu, so it is excluded here.
+   */
+  private allowDrag() {
+    return !this.operPointerActive
   }
 
   private handleDrop(draggingNode: any, dropNode: any, position: 'before' | 'after' | 'inner') {
@@ -127,17 +216,8 @@ export default class DashboardsList extends Vue {
   }
 
   @Watch('selectedId', { immediate: true })
-  private onSelectedIdChanged(val: string | null) {
-    this.$nextTick(() => {
-      const tree: any = this.$refs.tree
-      if (tree && val) {
-        tree.setCurrentKey(val)
-      }
-    })
-  }
-
   @Watch('dashboards')
-  private onDashboardsChanged() {
+  private syncCurrentKey() {
     this.$nextTick(() => {
       const tree: any = this.$refs.tree
       if (tree && this.selectedId) {
@@ -145,37 +225,10 @@ export default class DashboardsList extends Vue {
       }
     })
   }
-
-  private openContextMenu(row: DashboardModel, event: MouseEvent) {
-    if (this.selectedId !== row.id) {
-      this.handleNodeClick(row)
-    }
-    if (!this.showContextmenu) {
-      const { clientX, clientY } = event
-      this.contextmenuConfig.top = clientY
-      this.contextmenuConfig.left = clientX
-      this.showContextmenu = true
-      this.selectedDashboardForMenu = row
-    } else {
-      this.showContextmenu = false
-    }
-  }
-
-  private handleEdit() {
-    if (!this.selectedDashboardForMenu) return
-    this.$emit('edit-dashboard', this.selectedDashboardForMenu)
-    this.showContextmenu = false
-  }
-
-  private handleDelete() {
-    if (!this.selectedDashboardForMenu) return
-    this.$emit('delete-dashboard', this.selectedDashboardForMenu)
-    this.showContextmenu = false
-  }
 }
 </script>
 
-<style lang="scss" scope>
+<style lang="scss" scoped>
 @import '~@/assets/scss/variable.scss';
 @import '~@/assets/scss/mixins.scss';
 
@@ -187,35 +240,50 @@ export default class DashboardsList extends Vue {
 
   .dashboard-topbar {
     @include flex-space-between;
-    min-height: 10px;
-    height: 59px;
+    height: 48px;
     flex-shrink: 0;
+    padding-left: 16px;
+    border-bottom: 1px solid var(--color-border-default);
     -webkit-app-region: drag;
 
     a {
       -webkit-app-region: no-drag;
     }
 
-    .new-button {
-      margin-right: 16px;
-
-      .icon-create-new,
-      .icon-hide-connections {
-        font-size: 20px;
-        color: var(--color-text-title);
-        &:hover {
-          color: var(--color-text-title);
-        }
-      }
-    }
-
+    // Second-level navigation inside the Viewer tabs, not a page title.
     .dashboard-titlebar {
-      padding: 16px;
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--color-text-title);
     }
 
     .dashboard-tailbar {
       display: flex;
       align-items: center;
+      gap: 4px;
+      margin-right: 12px;
+    }
+
+    .new-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      color: var(--color-text-light);
+      transition: color 0.15s ease, background-color 0.15s ease;
+
+      .icon-create-new,
+      .icon-hide-connections {
+        font-size: 16px;
+        color: inherit;
+      }
+
+      &:hover {
+        color: var(--color-main-green);
+      }
     }
   }
 
@@ -227,99 +295,105 @@ export default class DashboardsList extends Vue {
       overflow-y: overlay;
     }
 
-    .dashboards-list-skeleton {
-      margin: 0 16px;
-    }
-
-    .el-tree {
+    // Element renders the tree (and its rows / drop indicator) itself, so the
+    // scope attribute stays on .dashboards-list above and everything below the
+    // tree root goes through ::v-deep.
+    ::v-deep .el-tree {
       height: 100%;
-      background-color: var(--color-bg-primary);
-      .is-current > .el-tree-node__content {
-        background-color: var(--color-bg-item);
-      }
+      // Same 8px around the rows as their side margin, so the selected row
+      // does not touch the header divider.
+      padding: 8px 0;
+      box-sizing: border-box;
+      background-color: var(--color-bg-normal);
       .el-tree-node__content {
         margin: 0 8px;
-        height: 100%;
+        height: 40px;
         border-radius: 8px;
-        &:hover {
-          background-color: var(--color-bg-item);
+      }
+      // Dashboards are not nested, so the slot Element keeps for the expand arrow would only indent the rows
+      .el-tree-node__expand-icon.is-leaf {
+        display: none;
+      }
+
+      // Hover only on the rows that are not already selected.
+      .el-tree-node:not(.is-current) > .el-tree-node__content:hover {
+        background-color: var(--color-bg-item);
+      }
+
+      .is-current > .el-tree-node__content {
+        background-color: var(--color-bg-item);
+
+        .dashboard-name {
+          color: var(--color-text-title);
         }
-        &.selected {
-          background-color: var(--color-bg-item);
-        }
+      }
+
+      // Element draws the drag feedback with this element (blue by default).
+      .el-tree__drop-indicator {
+        background-color: var(--color-main-green);
       }
     }
 
     .custom-tree-node {
       flex: 1;
+      // Element's row content is `display:flex; align-items:center`, so without
+      // this the slot is only as tall as its text and .dashboard-item (height
+      // 100%) cannot fill the 40px row (it showed a 19.5px highlight).
+      align-self: stretch;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      min-width: 0;
     }
 
     .dashboard-item {
-      height: 48px;
+      height: 100%;
       width: 100%;
       cursor: pointer;
       position: relative;
       transition: background 0.3s ease;
       user-select: none;
-      margin: 4px 0;
       border-radius: 8px;
-      padding: 0 0px;
+      // 8px row margin + 8px padding = the 16px text inset used by the Agent list.
+      padding: 0 8px;
       display: flex;
       align-items: center;
+      min-width: 0;
 
-      &.drag-before::before,
-      &.drag-after::after {
-        content: '';
-        position: absolute;
-        left: 12px;
-        right: 12px;
-        height: 0;
-        border-top: 2px dashed var(--color-border-default);
-      }
-
-      &.drag-before::before {
-        top: -1px;
-      }
-
-      &.drag-after::after {
-        bottom: -1px;
-      }
-
-      .client-info {
+      .dashboard-name {
         flex: 1;
-
-        .client-name {
-          display: block;
-          font-size: $font-size--body;
-          font-weight: 500;
-          color: var(--color-text-title);
-          max-width: 200px;
-          white-space: nowrap;
-          text-overflow: ellipsis;
-          overflow: hidden;
-
-          &.online {
-            color: var(--color-main-green);
-          }
-        }
+        min-width: 0;
+        // The ⋯ button's slot is always reserved, so the ellipsis never moves
+        // when the button appears on hover.
+        padding-right: 28px;
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--color-text-default);
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
       }
 
-      .dashboard-icon {
-        width: 16px;
-        height: 16px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        margin-right: 8px;
+      .dashboard-oper-trigger {
+        position: absolute;
+        top: 50%;
+        right: 4px;
+        transform: translateY(-50%);
+        opacity: 0;
+        pointer-events: none;
+      }
 
-        .iconfont {
-          font-size: 16px;
-          color: var(--color-text-title);
-        }
+      // Same reveal for hover and for the row whose menu is open.
+      &:hover .dashboard-oper-trigger,
+      &:focus-within .dashboard-oper-trigger,
+      &.menu-open .dashboard-oper-trigger {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      // Keep the row the menu acts on highlighted while the menu is open.
+      &.menu-open {
+        background-color: var(--color-bg-item);
       }
     }
   }

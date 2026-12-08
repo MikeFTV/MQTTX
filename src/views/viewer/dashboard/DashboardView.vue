@@ -5,6 +5,7 @@
         :layout="layout"
         :col-num="12"
         :row-height="30"
+        :margin="gridMargin"
         :is-draggable="true"
         :is-resizable="true"
         :is-responsive="false"
@@ -21,9 +22,9 @@
           :h="widget.h"
           :i="String(widget.id)"
           :static="widget.static"
-          class="grid-item-tem"
+          :drag-ignore-from="dragIgnoreFrom"
           @resized="onItemResized"
-          @resize="onItemResizing"
+          @resize="onItemResized"
         >
           <div class="widget-card">
             <div class="widget-header">
@@ -38,25 +39,20 @@
                 >
                   <div class="widget-warning">
                     <i class="el-icon-warning"></i>
-                    <span class="warning-text">Schema Error</span>
+                    <span class="warning-text">{{ $t('viewer.schemaError') }}</span>
                   </div>
                 </el-tooltip>
               </div>
-              <el-dropdown @command="onWidgetMenuCommand($event, widget)" popper-class="dashboard-widget-dropdown">
-                <span class="widget-menu-trigger" title="Options">
-                  <i class="el-icon-more"></i>
-                </span>
-                <el-dropdown-menu slot="dropdown">
-                  <el-dropdown-item command="edit">
-                    <i class="iconfont icon-edit"></i>
-                    Edit
-                  </el-dropdown-item>
-                  <el-dropdown-item command="delete" class="is-danger">
-                    <i class="iconfont icon-delete"></i>
-                    Delete
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </el-dropdown>
+              <button
+                type="button"
+                class="widget-menu-trigger row-action-trigger"
+                :class="{ 'menu-open': menuVisible && menuTargetId === widget.id }"
+                :aria-label="$t('viewer.options')"
+                :title="$t('viewer.options')"
+                @click.stop="openMenuFromButton(widget, $event)"
+              >
+                <i class="iconfont icon-more"></i>
+              </button>
             </div>
             <div class="widget-body">
               <WidgetRenderer
@@ -64,13 +60,20 @@
                 :data="getWidgetData(widget)"
                 :duration="duration"
                 :time-range-type="timeRangeType"
-                @error="onWidgetError"
               />
             </div>
           </div>
         </grid-item>
       </grid-layout>
     </div>
+    <contextmenu :visible.sync="menuVisible" :anchor="menuAnchor">
+      <a href="javascript:;" class="context-menu__item" @click="handleWidgetEdit">
+        <i class="iconfont icon-edit"></i>{{ $t('common.edit') }}
+      </a>
+      <a href="javascript:;" class="context-menu__item danger" @click="handleWidgetDelete">
+        <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+      </a>
+    </contextmenu>
   </div>
 </template>
 
@@ -79,10 +82,10 @@ import { Vue, Component, Prop, Watch } from 'vue-property-decorator'
 import '@/assets/font/iconfont'
 import { GridLayout, GridItem } from 'vue-grid-layout'
 import WidgetRenderer from '@/widgets/WidgetRenderer.vue'
+import Contextmenu from '@/components/Contextmenu.vue'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { matchTopicMethod } from '@/utils/topicMatch'
 import time from '@/utils/time'
-import moment from 'moment'
 import { Packet, IPublishPacket } from 'mqtt'
 import { MessageQueue } from '@/utils/messageQueue'
 import { deserializeBufferToProtobuf } from '@/utils/protobuf'
@@ -92,9 +95,6 @@ import { Subscription } from 'rxjs'
 
 interface WidgetDataEntry {
   data: BigNumberData | GaugeData | LineData
-  validationState: 'valid' | 'invalid'
-  schemaError?: string
-  lastUpdate: number
 }
 
 interface TimeRangeConfig {
@@ -102,26 +102,48 @@ interface TimeRangeConfig {
   end: string
 }
 
+// History is loaded newest-first up to this many messages; the static chart
+// keeps the same cap so a live point cannot truncate a loaded history.
+const MAX_POINTS = 1000
+
 @Component({
   components: {
     GridLayout,
     GridItem,
     WidgetRenderer,
+    Contextmenu,
   },
 })
 export default class DashboardCanvas extends Vue {
-  @Prop({ type: String, required: false, default: null }) readonly dashboardId!: string | null
   @Prop({ type: Array, default: () => [] }) readonly widgets!: WidgetModel[]
   @Prop({ type: Array, default: () => ['', ''] }) readonly timeRange!: [string, string]
-  @Prop({ type: String, default: 'static' }) readonly timeRangeType!: 'live' | 'static'
+  @Prop({ type: String, default: 'live' }) readonly timeRangeType!: 'live' | 'static'
   @Prop({ type: Number, default: 24 * 60 }) readonly duration!: number
 
   private widgetDataStore: Record<string, WidgetDataEntry> = {}
   private messageQueue: MessageQueue<TimeSeriesDataPoint & { widgetId: string }> | null = null
   private subscription: Subscription | null = null
-  private isLoadingHistoricalData: boolean = false
+  private isLoadingHistoricalData = false
   private scriptService = useServices().scriptService
-  private updateTimeouts: Map<string, NodeJS.Timeout> = new Map()
+
+  // Unified 12px gutter between cards, matching the card radius/spacing scale.
+  private gridMargin: [number, number] = [12, 12]
+
+  // === WIDGET MENU ===
+  private menuVisible = false
+  private menuTargetId: string | null = null
+  private menuAnchor: DOMRect | null = null
+
+  // vue-grid-layout drags a card from anywhere; the ⋯ must not start one.
+  private dragIgnoreFrom = 'a, button, .widget-menu-trigger'
+
+  @Watch('menuVisible')
+  private onMenuVisibleChanged(visible: boolean) {
+    if (!visible) {
+      this.menuTargetId = null
+      this.menuAnchor = null
+    }
+  }
 
   get layout() {
     return this.widgets.map((widget) => ({
@@ -142,32 +164,30 @@ export default class DashboardCanvas extends Vue {
   onWidgetsChanged(newWidgets: WidgetModel[], oldWidgets: WidgetModel[]) {
     this.cleanupRemovedWidgets(newWidgets, oldWidgets)
     this.syncWidgetSchemaStates()
+    // The target can vanish on refresh or delete; drop its menu.
+    if (this.menuVisible && !this.menuTarget) {
+      this.menuVisible = false
+    }
   }
 
   @Watch('timeRange')
-  async onTimeRangeChanged(newRange: [string, string]) {
-    if (newRange[0] && newRange[1]) {
-      this.isLoadingHistoricalData = true
-      await this.loadHistoricalData()
-      this.isLoadingHistoricalData = false
+  async onTimeRangeChanged() {
+    if (this.timeRange[0] && this.timeRange[1]) {
+      await this.reloadHistory()
     }
   }
 
   @Watch('timeRangeType')
-  async onTimeRangeTypeChanged(newType: 'live' | 'static') {
+  async onTimeRangeTypeChanged() {
     if (this.timeRange[0] && this.timeRange[1]) {
-      this.isLoadingHistoricalData = true
-      await this.loadHistoricalData()
-      this.isLoadingHistoricalData = false
+      await this.reloadHistory()
     }
   }
 
   @Watch('duration')
-  async onDurationChanged(newDuration: number) {
+  async onDurationChanged() {
     if (this.timeRangeType === 'live' && this.timeRange[0] && this.timeRange[1]) {
-      this.isLoadingHistoricalData = true
-      await this.loadHistoricalData()
-      this.isLoadingHistoricalData = false
+      await this.reloadHistory()
     }
   }
 
@@ -180,34 +200,33 @@ export default class DashboardCanvas extends Vue {
   }
 
   private async initializeComponent(): Promise<void> {
-    this.isLoadingHistoricalData = true
-
     this.initializeMessageQueue()
     this.subscribeToGlobalEvents()
-    await this.loadHistoricalData()
+    await this.reloadHistory()
+  }
 
-    this.isLoadingHistoricalData = false
+  /**
+   * Reloads the series for the current range while live packets are ignored
+   * (`handlePacketReceive` checks the flag).
+   */
+  private async reloadHistory(): Promise<void> {
+    this.isLoadingHistoricalData = true
+    try {
+      await this.loadHistoricalData()
+    } finally {
+      this.isLoadingHistoricalData = false
+    }
   }
 
   private initializeMessageQueue(): void {
     this.messageQueue = new MessageQueue<TimeSeriesDataPoint & { widgetId: string }>(1000)
-    this.subscribeToMessageQueue()
+    this.subscription = this.messageQueue.getMessageObservable().subscribe(async (dataPoints) => {
+      await this.processBatchedDataPoints(dataPoints)
+    }) as Subscription
   }
 
   private subscribeToGlobalEvents(): void {
     globalEventBus.on('packetReceive', this.handlePacketReceive)
-  }
-
-  private subscribeToMessageQueue(): void {
-    this.subscription = this.messageQueue
-      ?.getMessageObservable()
-      .subscribe(async (dataPoints: (TimeSeriesDataPoint & { widgetId: string })[]) => {
-        await this.processBatchedDataPoints(dataPoints)
-      }) as Subscription | null
-  }
-
-  private clearAllWidgetData(): void {
-    this.widgetDataStore = {}
   }
 
   private async loadHistoricalData(): Promise<void> {
@@ -215,33 +234,44 @@ export default class DashboardCanvas extends Vue {
       return
     }
 
-    this.clearAllWidgetData()
+    this.widgetDataStore = {}
 
     try {
       const { messageService } = useServices()
       const timeRange = this.calculateHistoricalTimeRange()
 
-      for (const widget of this.widgets) {
-        if (!widget.topicPattern || !widget.connectionId) {
-          continue
+      const widgets = this.widgets.filter((widget) => widget.topicPattern && widget.connectionId)
+      // Widgets reading the same topic share one query
+      const queries = new Map<string, Promise<MessageModel[]>>()
+      const results = await Promise.all(
+        widgets.map((widget) => {
+          const key = `${widget.connectionId}\n${widget.topicPattern}`
+          if (!queries.has(key)) {
+            queries.set(
+              key,
+              messageService.getMessagesByTopicPattern<MessageModel>(widget.connectionId!, widget.topicPattern!, {
+                startTime: timeRange.start,
+                endTime: timeRange.end,
+                limit: MAX_POINTS,
+              }),
+            )
+          }
+          return queries.get(key)!
+        }),
+      )
+
+      // Build the entries outside the reactive store and publish them at once;
+      // updating the store per message re-rendered the dashboard for every point.
+      const store: Record<string, WidgetDataEntry> = {}
+      for (const [index, widget] of widgets.entries()) {
+        if (results[index].length) {
+          store[String(widget.id)] = await this.processHistoricalMessages(widget, results[index])
         }
-
-        const messages = await messageService.getMessagesByTopicPattern<MessageModel>(
-          widget.connectionId,
-          widget.topicPattern,
-          {
-            startTime: timeRange.start,
-            endTime: timeRange.end,
-            limit: 1000,
-          },
-        )
-
-        await this.processHistoricalMessages(widget, messages)
       }
+      this.widgetDataStore = store
 
       await this.finalizeHistoricalDataLoad()
     } catch (error) {
-      console.error('❌ DashboardView: Error in loadHistoricalData:', error)
       this.handleError(error as Error, 'Historical data loading')
     }
   }
@@ -268,81 +298,31 @@ export default class DashboardCanvas extends Vue {
     }
   }
 
-  private async processHistoricalMessages(widget: WidgetModel, messages: MessageModel[]): Promise<void> {
-    const widgetId = String(widget.id)
+  private async processHistoricalMessages(widget: WidgetModel, messages: MessageModel[]): Promise<WidgetDataEntry> {
+    const entry: WidgetDataEntry = {
+      data: this.createInitialWidgetData(widget.type),
+    }
 
-    let processedCount = 0
     for (const message of messages) {
       try {
         const payload = Buffer.from(message.payload)
         const extractedValues = await this.extractValuesFromPayload(payload, widget)
 
-        const dataPoint: TimeSeriesDataPoint & { widgetId: string } = {
+        const dataPoint: TimeSeriesDataPoint = {
           timestamp: message.createAt,
           values: extractedValues,
           topic: message.topic,
           connectionId: widget.connectionId!,
           metadata: { qos: message.qos, retain: message.retain },
-          widgetId: widgetId,
         }
 
-        this.updateWidgetDataHistorical(widgetId, dataPoint)
-        processedCount++
+        this.applyDataPoint(widget, entry.data, dataPoint, false)
       } catch (error) {
-        this.handleSchemaError(widgetId, error as Error)
+        this.handleError(error as Error, `Schema processing for widget ${widget.id}`)
       }
     }
-  }
 
-  private updateWidgetDataHistorical(widgetId: string, dataPoint: TimeSeriesDataPoint): void {
-    const entry = this.getOrCreateWidgetEntry(widgetId)
-    const widget = this.widgets.find((w) => String(w.id) === widgetId)
-    if (!widget) return
-
-    this.updateWidgetByTypeHistorical(widget, entry.data, dataPoint)
-    entry.lastUpdate = Date.now()
-
-    this.$set(this.widgetDataStore, widgetId, { ...entry })
-  }
-
-  private updateWidgetByTypeHistorical(
-    widget: WidgetModel,
-    data: BigNumberData | GaugeData | LineData,
-    dataPoint: TimeSeriesDataPoint,
-  ): void {
-    const { value: primaryValue, fieldName } = this.extractPrimaryValue(dataPoint, widget)
-
-    switch (widget.type) {
-      case 'Big Number':
-        this.updateBigNumberDataHistorical(data as BigNumberData, primaryValue, dataPoint, fieldName)
-        break
-      case 'Gauge':
-        this.updateGaugeData(data as GaugeData, primaryValue, dataPoint, fieldName)
-        break
-      case 'Line':
-        this.updateLineDataHistorical(data as LineData, primaryValue, dataPoint)
-        break
-    }
-  }
-
-  private updateBigNumberDataHistorical(
-    data: BigNumberData,
-    value: number,
-    dataPoint: TimeSeriesDataPoint,
-    fieldName: string,
-  ): void {
-    data.value = value
-    data.fieldName = fieldName
-
-    const timestamp = dataPoint.timestamp
-    data.chartData.xData.push(timestamp)
-    data.chartData.seriesData[0].data.push(value)
-  }
-
-  private updateLineDataHistorical(data: LineData, value: number, dataPoint: TimeSeriesDataPoint): void {
-    const timestamp = dataPoint.timestamp
-    data.chartData.xData.push(timestamp)
-    data.chartData.seriesData[0].data.push(value)
+    return entry
   }
 
   private async finalizeHistoricalDataLoad(): Promise<void> {
@@ -405,7 +385,7 @@ export default class DashboardCanvas extends Vue {
     return this.widgets.filter(
       (widget) =>
         widget.topicPattern &&
-        matchTopicMethod(packet.topic, widget.topicPattern) &&
+        matchTopicMethod(widget.topicPattern, packet.topic) &&
         widget.connectionId === connectionInfo.id,
     )
   }
@@ -428,72 +408,73 @@ export default class DashboardCanvas extends Vue {
         widgetId: String(widget.id),
       }
     } catch (error) {
-      this.handleSchemaError(String(widget.id), error as Error)
+      this.handleError(error as Error, `Schema processing for widget ${widget.id}`)
       return null
     }
   }
 
   private async processBatchedDataPoints(dataPoints: (TimeSeriesDataPoint & { widgetId: string })[]): Promise<void> {
-    const widgetGroups = new Map<string, TimeSeriesDataPoint[]>()
+    // Resolve the widgets once for the whole batch instead of per point.
+    const widgetsById = new Map(this.widgets.map((widget) => [String(widget.id), widget]))
+    const pointsByWidget = new Map<string, TimeSeriesDataPoint[]>()
 
     dataPoints.forEach((point) => {
-      const existing = widgetGroups.get(point.widgetId) || []
+      const existing = pointsByWidget.get(point.widgetId) || []
       existing.push(point)
-      widgetGroups.set(point.widgetId, existing)
+      pointsByWidget.set(point.widgetId, existing)
     })
 
-    for (const [widgetId, points] of widgetGroups) {
-      points.forEach((point) => this.updateWidgetData(widgetId, point))
+    for (const [widgetId, points] of pointsByWidget) {
+      const widget = widgetsById.get(widgetId)
+      if (!widget) continue
+
+      const entry = this.getOrCreateWidgetEntry(widget)
+      points.forEach((point) => this.applyDataPoint(widget, entry.data, point, true))
+
+      // One store update per widget per batch instead of one per point.
+      this.$set(this.widgetDataStore, widgetId, { ...entry })
     }
   }
 
-  private getOrCreateWidgetEntry(widgetId: string): WidgetDataEntry {
+  private getOrCreateWidgetEntry(widget: WidgetModel): WidgetDataEntry {
+    const widgetId = String(widget.id)
     if (!this.widgetDataStore[widgetId]) {
-      const widget = this.widgets.find((w) => String(w.id) === widgetId)
-      if (!widget) throw new Error(`Widget not found: ${widgetId}`)
-
       this.$set(this.widgetDataStore, widgetId, {
         data: this.createInitialWidgetData(widget.type),
-        validationState: 'valid',
-        lastUpdate: Date.now(),
       })
     }
     return this.widgetDataStore[widgetId]
   }
 
-  private updateWidgetData(widgetId: string, dataPoint: TimeSeriesDataPoint): void {
-    const entry = this.getOrCreateWidgetEntry(widgetId)
-    const widget = this.widgets.find((w) => String(w.id) === widgetId)
-    if (!widget) return
-
-    if (this.timeRangeType === 'live' && this.duration) {
-      this.applyDurationFilter(entry.data, this.duration)
-    }
-
-    this.updateWidgetByType(widget, entry.data, dataPoint)
-    entry.lastUpdate = Date.now()
-
-    this.$set(this.widgetDataStore, widgetId, { ...entry })
-  }
-
-  private updateWidgetByType(
+  /**
+   * Applies one data point to a widget's series.
+   *
+   * `trim: false` is the history path: points are appended as-is and the single
+   * window filter runs once in `finalizeHistoricalDataLoad`. `trim: true` is the
+   * live path, which keeps the series inside the live window (or MAX_POINTS).
+   */
+  private applyDataPoint(
     widget: WidgetModel,
     data: BigNumberData | GaugeData | LineData,
     dataPoint: TimeSeriesDataPoint,
+    trim: boolean,
   ): void {
-    const { value: primaryValue, fieldName } = this.extractPrimaryValue(dataPoint, widget)
+    const { value, fieldName } = this.extractPrimaryValue(dataPoint, widget)
 
-    switch (widget.type) {
-      case 'Big Number':
-        this.updateBigNumberData(data as BigNumberData, primaryValue, dataPoint, fieldName)
-        break
-      case 'Gauge':
-        this.updateGaugeData(data as GaugeData, primaryValue, dataPoint, fieldName)
-        break
-      case 'Line':
-        this.updateLineData(data as LineData, primaryValue, dataPoint)
-        break
+    if (widget.type === 'Gauge') {
+      const gauge = data as GaugeData
+      gauge.value = value
+      gauge.fieldName = fieldName
+      return
     }
+
+    if (widget.type === 'Big Number') {
+      const bigNumber = data as BigNumberData
+      bigNumber.value = value
+      bigNumber.fieldName = fieldName
+    }
+
+    this.appendChartPoint(data as BigNumberData | LineData, dataPoint.timestamp, value, trim)
   }
 
   private applyDurationFilter(data: BigNumberData | GaugeData | LineData, durationMinutes: number): void {
@@ -549,29 +530,13 @@ export default class DashboardCanvas extends Vue {
     }
 
     const error = widget.schemaValidationError
-    const schemaType = widget.schemaType || 'Unknown'
-    const schemaId = widget.schemaId || 'Unknown'
-    const topicPattern = widget.topicPattern || 'Unknown'
-
     const formattedError = error.length > 100 ? error.substring(0, 100) + '...' : error
 
     return `Schema error: ${formattedError}`
   }
 
   private handleError(error: Error, context: string): void {
-    console.error(`DashboardCanvas ${context}:`, error)
     this.$log?.error(`DashboardCanvas ${context}: ${error.message}`)
-    this.$emit('error', { context, error: error.message })
-  }
-
-  private handleSchemaError(widgetId: string, error: Error): void {
-    const entry = this.widgetDataStore[widgetId]
-    if (entry) {
-      entry.validationState = 'invalid'
-      entry.schemaError = error.message
-      this.$set(this.widgetDataStore, widgetId, { ...entry })
-    }
-    this.handleError(error, `Schema processing for widget ${widgetId}`)
   }
 
   private cleanup(): void {
@@ -586,62 +551,31 @@ export default class DashboardCanvas extends Vue {
       this.messageQueue = null
     }
 
-    this.updateTimeouts.forEach((timeout) => clearTimeout(timeout))
-    this.updateTimeouts.clear()
-
     Object.keys(this.widgetDataStore).forEach((key) => {
       this.$delete(this.widgetDataStore, key)
     })
   }
 
-  private updateBigNumberData(
-    data: BigNumberData,
-    value: number,
-    dataPoint: TimeSeriesDataPoint,
-    fieldName: string,
-  ): void {
-    data.value = value
-    data.fieldName = fieldName
-
-    const timestamp = dataPoint.timestamp
+  /**
+   * Appends a point and, when `trim` is set, keeps the series inside the live
+   * window (or the same cap the history query uses, so a static range that
+   * loaded a full history is not cut down by the next live point).
+   */
+  private appendChartPoint(data: BigNumberData | LineData, timestamp: string, value: number, trim: boolean): void {
     data.chartData.xData.push(timestamp)
     data.chartData.seriesData[0].data.push(value)
 
-    if (this.timeRangeType === 'live' && this.duration) {
-      this.applyDurationFilter(data, this.duration)
-    } else {
-      if (data.chartData.xData.length > 30) {
-        data.chartData.xData.shift()
-        data.chartData.seriesData[0].data.shift()
-      }
-    }
-  }
-
-  private updateGaugeData(data: GaugeData, value: number, dataPoint: TimeSeriesDataPoint, fieldName: string): void {
-    data.value = value
-    data.fieldName = fieldName
-  }
-
-  private updateLineData(data: LineData, value: number, dataPoint: TimeSeriesDataPoint): void {
-    const timestamp = dataPoint.timestamp
-    data.chartData.xData.push(timestamp)
-    data.chartData.seriesData[0].data.push(value)
+    if (!trim) return
 
     if (this.timeRangeType === 'live' && this.duration) {
       this.applyDurationFilter(data, this.duration)
-    } else {
-      if (data.chartData.xData.length > 50) {
-        data.chartData.xData.shift()
-        data.chartData.seriesData[0].data.shift()
-      }
+    } else if (data.chartData.xData.length > MAX_POINTS) {
+      data.chartData.xData.shift()
+      data.chartData.seriesData[0].data.shift()
     }
   }
 
   private onLayoutUpdated(layout: any[]): void {
-    this.emitLayoutChanged(layout)
-  }
-
-  private emitLayoutChanged(layout: any[]): void {
     this.$emit('layout-changed', layout)
   }
 
@@ -664,29 +598,33 @@ export default class DashboardCanvas extends Vue {
     this.$emit('layout-changed', nextLayout)
   }
 
-  private onItemResizing(...args: any[]): void {
-    this.onItemResized(...args)
-  }
-
-  private onWidgetMenuCommand(cmd: string, widget: WidgetModel): void {
-    this.handleWidgetCommand(cmd, widget)
-  }
-
-  private handleWidgetCommand(cmd: string, widget: WidgetModel): void {
-    if (cmd === 'edit') {
-      this.$emit('edit-widget', widget)
-    } else if (cmd === 'delete') {
-      if (widget.id) this.$emit('remove-widget', String(widget.id))
+  private openMenuFromButton(widget: WidgetModel, event: MouseEvent): void {
+    if (this.menuVisible) {
+      this.menuVisible = false
+      return
     }
+
+    this.menuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    this.menuTargetId = widget.id || null
+    this.menuVisible = true
   }
 
-  private onWidgetError(error: Error, widget: WidgetModel): void {
-    this.$emit('widget-error', { error, widget })
+  /** Resolved on use, so a removed widget is not acted on. */
+  private get menuTarget(): WidgetModel | null {
+    if (!this.menuTargetId) return null
+    return this.widgets.find((widget) => widget.id === this.menuTargetId) || null
   }
 
-  removeItem(itemId: string): void {
-    this.$delete(this.widgetDataStore, itemId)
-    this.$emit('remove-widget', itemId)
+  private handleWidgetEdit(): void {
+    const target = this.menuTarget
+    this.menuVisible = false
+    if (target) this.$emit('edit-widget', target)
+  }
+
+  private handleWidgetDelete(): void {
+    const target = this.menuTarget
+    this.menuVisible = false
+    if (target?.id) this.$emit('remove-widget', String(target.id))
   }
 
   private async extractValuesFromPayload(payload: Buffer, widget: WidgetModel): Promise<{ [fieldName: string]: any }> {
@@ -751,7 +689,7 @@ export default class DashboardCanvas extends Vue {
         }
       }
 
-      const result = this.extractAllFields(deserializedData, widget.valueField)
+      const result = this.extractAllFields(deserializedData)
       await this.updateWidgetSchemaValidationState(widget, 'valid', null)
       return result
     } catch (error) {
@@ -761,7 +699,7 @@ export default class DashboardCanvas extends Vue {
     }
   }
 
-  private extractAllFields(data: any, specificField?: string): { [fieldName: string]: any } {
+  private extractAllFields(data: any): { [fieldName: string]: any } {
     const result: { [fieldName: string]: any } = {}
     this.flattenObject(data, '', result)
     return result
@@ -843,7 +781,7 @@ export default class DashboardCanvas extends Vue {
     switch (schemaType) {
       case 'protobuf':
         if (!protobufMessageName) {
-          this.$message.error('Deserialization: No protobuf message name found when deserializing message.')
+          this.$message.error(this.$t('viewer.noProtobufMessageName') as string)
           return payload
         }
         return deserializeBufferToProtobuf(payload, rawSchema, protobufMessageName, 'JSON')
@@ -968,59 +906,78 @@ export default class DashboardCanvas extends Vue {
 
 .dashboard-canvas-grid {
   width: 100%;
-  margin-top: 10px;
   height: 100%;
   min-height: 400px;
+  // vue-grid-layout uses one margin for both the gutter and the outer inset,
+  // so the widgets sit 12px from the list card and the header.
+  padding: 0;
 
   .vue-grid-layout {
-    background: var(--color-bg-primary);
-    border-radius: 8px;
+    background: transparent;
     min-height: 400px;
-    transition: background 0.2s;
   }
 
   .vue-grid-item:not(.vue-grid-placeholder) {
-    background: var(--color-bg-card);
+    background: var(--color-bg-normal);
     border: 1px solid var(--color-border-default);
     border-radius: 8px;
-    box-shadow: 0 1px 4px 0 var(--color-shadow-leftlist);
-    transition: background 0.2s, border 0.2s;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
     display: flex;
-    align-items: center;
-    justify-content: center;
     touch-action: none;
     overflow: hidden;
     padding: 0;
 
-    &:hover {
+    // While a card is being dragged or resized the green border marks it as the
+    // active one (vue-grid-layout adds these classes).
+    &.vue-draggable-dragging,
+    &.resizing {
       border-color: var(--color-main-green);
-      background: var(--color-bg-hover);
-    }
-
-    .vue-resizable-handle {
-      opacity: 0;
-      transition: opacity 0.2s;
-    }
-
-    &:hover .vue-resizable-handle {
-      opacity: 1;
     }
   }
 
-  .dashboard-canvas-grid-text {
-    font-size: 24px;
-    color: var(--color-text-title);
-    text-align: center;
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    user-select: none;
+  // Hover deepens the shadow instead of changing the border colour. The shadow
+  // is a black alpha, so it only reads on the light page - dark and night keep
+  // the card edge from the 1px border alone.
+  body.light & {
+    .vue-grid-item:not(.vue-grid-placeholder) {
+      box-shadow: 0 1px 2px var(--color-shadow-card);
+
+      &:hover {
+        box-shadow: 0 2px 6px var(--color-shadow-card);
+      }
+    }
   }
 
   ::v-deep .vue-grid-item.vue-grid-placeholder {
     background: var(--color-main-green) !important;
+    opacity: 0.16;
+    border-radius: 8px;
+  }
+
+  // Resize corner: hidden until hover and drawn with theme colours so it is
+  // legible on light, dark and night.
+  ::v-deep .vue-grid-item .vue-resizable-handle {
+    width: 14px;
+    height: 14px;
+    padding: 0;
+    background-image: none;
+    opacity: 0;
+    transition: opacity 0.2s;
+
+    &::after {
+      content: '';
+      position: absolute;
+      right: 3px;
+      bottom: 3px;
+      width: 6px;
+      height: 6px;
+      border-right: 1.5px solid var(--color-text-light);
+      border-bottom: 1.5px solid var(--color-text-light);
+    }
+  }
+
+  ::v-deep .vue-grid-item:hover .vue-resizable-handle {
+    opacity: 1;
   }
 }
 
@@ -1035,7 +992,23 @@ export default class DashboardCanvas extends Vue {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 8px;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  flex-shrink: 0;
+}
+
+.widget-menu-trigger {
+  opacity: 0;
+
+  &.menu-open {
+    opacity: 1;
+  }
+}
+
+.widget-card:hover .widget-menu-trigger,
+.widget-card:focus-within .widget-menu-trigger {
+  opacity: 1;
 }
 
 .widget-title-container {
@@ -1046,8 +1019,8 @@ export default class DashboardCanvas extends Vue {
 }
 
 .widget-title {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--color-text-title);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1058,7 +1031,7 @@ export default class DashboardCanvas extends Vue {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--color-minor-red);
   margin-top: 2px;
   cursor: help;
@@ -1067,120 +1040,20 @@ export default class DashboardCanvas extends Vue {
     font-size: 12px;
   }
 
-  .el-icon-warning-outline {
-    font-size: 12px;
-    color: var(--color-text-light);
-  }
-
   .warning-text {
     font-weight: 500;
   }
 }
 
-.widget-menu-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  color: var(--color-text-tips);
-  cursor: pointer;
-}
-
 .widget-body {
   flex: 1;
   min-height: 0;
-  padding: 8px;
+  // Each chart owns its own insets now (the sparkline is full-bleed).
+  padding: 0;
 }
 </style>
 
 <style lang="scss">
-.dashboard-widget-dropdown {
-  background: var(--color-bg-card);
-  border: 1px solid var(--color-border-default);
-  box-shadow: 0 4px 12px 0 var(--color-shadow-leftlist);
-  padding: 0;
-  border-radius: 8px;
-
-  .el-dropdown-menu {
-    background: var(--color-bg-card);
-    border: none;
-    padding: 8px 0;
-  }
-
-  .el-dropdown-menu__item {
-    color: var(--color-text-title);
-    line-height: 32px;
-    height: 32px;
-    padding: 4px 12px;
-    display: flex;
-    align-items: center;
-
-    .iconfont {
-      font-size: 18px;
-      margin-right: 5px;
-    }
-
-    &.is-disabled {
-      cursor: not-allowed;
-      color: var(--color-text-light);
-      &:hover {
-        color: var(--color-text-light);
-      }
-    }
-
-    &.is-danger {
-      color: var(--color-minor-red);
-    }
-
-    &:hover,
-    &:focus {
-      color: var(--color-main-green);
-      background: var(--color-light-green);
-    }
-
-    &.is-danger:hover,
-    &.is-danger:focus {
-      color: var(--color-minor-red);
-      background: var(--color-light-red);
-    }
-
-    &.is-warning {
-      color: var(--color-warning);
-    }
-
-    &.is-warning:hover,
-    &.is-warning:focus {
-      color: var(--color-warning);
-      background: var(--color-light-warning);
-    }
-
-    &.is-success {
-      color: var(--color-main-green);
-    }
-
-    &.is-success:hover,
-    &.is-success:focus {
-      color: var(--color-main-green);
-      background: var(--color-light-green);
-    }
-  }
-
-  .el-dropdown-menu__item--divided {
-    position: relative;
-    &::before {
-      content: '';
-      display: block;
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: -4px;
-      height: 1px;
-      background: var(--color-border-default);
-    }
-  }
-}
-
 :global(.el-tooltip__popper) {
   max-width: 300px;
   white-space: pre-line;

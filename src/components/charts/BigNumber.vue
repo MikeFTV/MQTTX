@@ -1,22 +1,15 @@
 <template>
-  <div
-    ref="container"
-    :style="{ width: '100%', height: '100%', minWidth: '120px', minHeight: '80px', position: 'relative' }"
-    class="big-stat-panel"
-  >
-    <div v-if="hasData" :id="id" class="chart-container"></div>
+  <div ref="container" class="big-stat-panel">
+    <template v-if="hasData">
+      <div class="value-overlay">
+        <div class="big-value" :style="{ fontSize: valueFontSize, color: displayColor }">
+          <span>{{ displayValue }}</span
+          ><span v-if="unit" class="value-unit" :style="{ fontSize: unitFontSize }">{{ unit }}</span>
+        </div>
+      </div>
+      <div :id="id" class="chart-container"></div>
+    </template>
     <div v-else class="no-data-background">{{ $t('common.noData') }}</div>
-
-    <!-- Value Overlay -->
-    <div v-if="hasData" class="value-overlay">
-      <div class="big-value" :style="{ fontSize: bigFontSize, color: displayColor }">
-        {{ formatValue(internalValue) }}
-      </div>
-      <div class="value-unit" v-if="unit" :style="{ fontSize: unitFontSize }">{{ unit }}</div>
-      <div class="extracted-field" v-if="extractedFieldName" :style="{ fontSize: fieldFontSize }">
-        {{ extractedFieldName }}
-      </div>
-    </div>
   </div>
 </template>
 
@@ -28,6 +21,7 @@ import { TitleComponent, TooltipComponent, GridComponent } from 'echarts/compone
 import { LineChart as EChartsLineChart } from 'echarts/charts'
 import { UniversalTransition } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
+import { attachChartResize } from '@/utils/chartTheme'
 
 echarts.use([TitleComponent, TooltipComponent, GridComponent, EChartsLineChart, CanvasRenderer, UniversalTransition])
 
@@ -42,13 +36,11 @@ export default class BigNumberChart extends Vue {
   @Prop({ default: () => ({ value: null, chartData: { xData: [], seriesData: [] } }) }) public data!: BigNumberData
   @Prop({ default: 'Absolute' }) public thresholdsType!: 'Absolute' | 'Percentage'
   @Prop({ default: () => [] }) public thresholds!: Threshold[]
-  @Prop({ default: '' }) public extractedFieldName!: string
-  @Prop({ default: 24 * 60 }) public duration!: number // Duration in minutes
   @Prop({ default: 'static' }) public timeRangeType!: 'live' | 'static'
 
-  private myChart: echarts.ECharts | null = null
-  private resizeObserver: ResizeObserver | null = null
-  private resizeTimeout: number | null = null
+  // Leave undefined so vue-class-component excludes the mutable instance from reactive data.
+  private myChart?: echarts.ECharts | null
+  private detachResize: (() => void) | null = null
 
   @Getter('currentTheme') private theme!: Theme
 
@@ -138,10 +130,6 @@ export default class BigNumberChart extends Vue {
     }
   }
 
-  private get internalChartData() {
-    return this.data.chartData
-  }
-
   private get internalValue(): number | null {
     return this.data.value
   }
@@ -188,9 +176,6 @@ export default class BigNumberChart extends Vue {
   private getResponsiveOption(): echarts.EChartsCoreOption {
     const container = document.getElementById(this.id) as HTMLElement
     if (!container) return {}
-
-    const isLightTheme = this.theme === 'light'
-    const textColor = isLightTheme ? '#424242' : '#e8eaed'
 
     const timeSeriesData = this.getTimeSeriesData()
 
@@ -243,10 +228,12 @@ export default class BigNumberChart extends Vue {
           symbol: 'none',
           lineStyle: {
             color: this.displayColor,
-            width: 1,
-            opacity: 0.6,
+            width: 1.5,
           },
           areaStyle: {
+            // ECharts multiplies the area by an opacity default of 0.7; pin it
+            // to 1 so the 18% -> 0% gradient is what renders.
+            opacity: 1,
             color: {
               type: 'linear',
               x: 0,
@@ -254,8 +241,8 @@ export default class BigNumberChart extends Vue {
               x2: 0,
               y2: 1,
               colorStops: [
-                { offset: 0, color: `${this.displayColor}60` },
-                { offset: 1, color: `${this.displayColor}05` },
+                { offset: 0, color: `${this.displayColor}2E` },
+                { offset: 1, color: `${this.displayColor}00` },
               ],
             },
           },
@@ -274,7 +261,7 @@ export default class BigNumberChart extends Vue {
         this.initChart()
       }
       this.updateSizes()
-      this.setupResizeObserver()
+      this.detachResize = attachChartResize(this.$refs.container as HTMLElement, this.handleResize)
     })
   }
 
@@ -285,7 +272,7 @@ export default class BigNumberChart extends Vue {
   private initChart(): void {
     const chartDom = document.getElementById(this.id) as HTMLElement
     if (chartDom) {
-      this.myChart = echarts.init(chartDom, this.theme !== 'light' ? 'dark' : null)
+      this.myChart = echarts.init(chartDom)
       this.updateChart()
       // Ensure chart is properly sized on initialization
       this.$nextTick(() => {
@@ -303,105 +290,112 @@ export default class BigNumberChart extends Vue {
     }
   }
 
-  private setupResizeObserver(): void {
-    const container = this.$refs.container as HTMLElement
-    if (!container) return
-
-    // Use ResizeObserver if available
-    if (window.ResizeObserver) {
-      this.resizeObserver = new ResizeObserver(() => {
-        this.handleResize()
-      })
-      this.resizeObserver.observe(container)
-    } else {
-      // Fallback to window resize listener
-      window.addEventListener('resize', this.handleResize)
-    }
-  }
-
   private handleResize(): void {
-    if (this.resizeTimeout !== null) {
-      clearTimeout(this.resizeTimeout)
+    // The value font comes from the card box, so re-measure even without a sparkline.
+    this.updateSizes()
+    if (this.myChart) {
+      this.myChart.resize()
+      this.updateChart()
     }
-    this.resizeTimeout = window.setTimeout(() => {
-      if (this.myChart) {
-        this.myChart.resize()
-        this.updateChart()
-        this.updateSizes()
-      }
-    }, 150)
   }
 
-  private bigFontSize: string = '96px'
-  private unitFontSize: string = '14px'
-  private fieldFontSize: string = '12px'
+  private containerWidth = 0
+  private containerHeight = 0
 
-  private formatValue(value: number | null): string {
-    if (value === null) return '0'
-    const rounded = Number(value.toFixed(this.decimals))
-    if (rounded >= 1000000) {
-      return (rounded / 1000000).toFixed(1) + 'M'
-    } else if (rounded >= 1000) {
-      return (rounded / 1000).toFixed(1) + 'k'
+  // Value text sizing (Grafana Stat style): the font is driven by the card box
+  // only, so cards of the same size always show the same font size. One line of
+  // digits is roughly charWidthRatio x font wide; the unit renders at 0.45x.
+  private readonly minValueFontPx = 24
+  private readonly maxValueFontPx = 44
+  private readonly minReadableFontPx = 16
+  private readonly unitFontRatio = 0.45
+  private readonly charWidthRatio = 0.56
+  private readonly valueSidePadding = 16
+
+  /**
+   * Full value with thousands separators and the configured decimals. The full
+   * number is kept unless it cannot fit at the minimum readable size, in which
+   * case it is abbreviated (1.2k / 3.4M).
+   */
+  private get displayValue(): string {
+    if (this.internalValue === null) return '0'
+    const full = this.formatFull(this.internalValue)
+    // Not measured yet: never guess, show the precise value.
+    if (this.containerWidth <= 0 || this.containerHeight <= 0) return full
+    return this.fitValueFontPx(full) >= this.minReadableFontPx ? full : this.formatAbbreviated(this.internalValue)
+  }
+
+  /** Font size from the card box alone: clamp(24, min(height x 0.2, width x 0.16), 44). */
+  private get boxValueFontPx(): number {
+    const byHeight = this.containerHeight * 0.2
+    const byWidth = this.containerWidth * 0.16
+    return Math.min(this.maxValueFontPx, Math.max(this.minValueFontPx, Math.min(byHeight, byWidth)))
+  }
+
+  /** Estimated width of `value` + unit at the given value font size. */
+  private textWidthPx(value: string, fontPx: number): number {
+    const unitChars = this.unit ? this.unit.length * this.unitFontRatio : 0
+    const gap = this.unit ? 4 : 0
+    return fontPx * this.charWidthRatio * (value.length + unitChars) + gap
+  }
+
+  /** Largest font up to the box size that keeps value + unit inside the card. */
+  private fitValueFontPx(value: string): number {
+    const available = this.containerWidth - this.valueSidePadding * 2
+    if (available <= 0) return this.boxValueFontPx
+    let fontPx = this.boxValueFontPx
+    // Text width grows linearly with the font size, so one step is exact.
+    if (this.textWidthPx(value, fontPx) > available) {
+      const unitChars = this.unit ? this.unit.length * this.unitFontRatio : 0
+      const gap = this.unit ? 4 : 0
+      const weight = Math.max(value.length + unitChars, 1)
+      fontPx = Math.max(0, (available - gap) / weight / this.charWidthRatio)
     }
-    return rounded.toString()
+    return fontPx
+  }
+
+  private get valueFontPx(): number {
+    if (this.containerWidth <= 0 || this.containerHeight <= 0) return this.maxValueFontPx
+    const fitted = this.fitValueFontPx(this.displayValue)
+    return Math.round(Math.max(this.minReadableFontPx, Math.min(this.maxValueFontPx, fitted)))
+  }
+
+  private get valueFontSize(): string {
+    return `${this.valueFontPx}px`
+  }
+
+  private get unitFontSize(): string {
+    return `${Math.round(this.valueFontPx * this.unitFontRatio)}px`
+  }
+
+  private formatFull(value: number): string {
+    const digits = Math.max(0, Math.min(6, this.decimals))
+    return value.toLocaleString('en-US', {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    })
+  }
+
+  private formatAbbreviated(value: number): string {
+    const abs = Math.abs(value)
+    if (abs >= 1e9) return `${(value / 1e9).toFixed(1)}B`
+    if (abs >= 1e6) return `${(value / 1e6).toFixed(1)}M`
+    if (abs >= 1e3) return `${(value / 1e3).toFixed(1)}k`
+    return this.formatFull(value)
   }
 
   private updateSizes() {
     const container = this.$refs.container as HTMLElement
     if (!container) return
 
-    const width = container.clientWidth
-    const height = container.clientHeight
-    const size = Math.min(width, height)
-
-    this.bigFontSize = `${Math.max(48, Math.min(120, size / 2.5))}px`
-    this.unitFontSize = `${Math.max(10, Math.min(16, size / 18))}px`
-    this.fieldFontSize = `${Math.max(8, Math.min(14, size / 25))}px`
-  }
-
-  // TODO: Remove these dummy data generation methods - for testing purposes only
-  private generateDummyChartData(): BigNumberData {
-    const data: BigNumberData = {
-      value: 0,
-      chartData: {
-        xData: [],
-        seriesData: [
-          {
-            name: 'value',
-            data: [],
-          },
-        ],
-      },
-    }
-    const now = new Date()
-
-    for (let i = 29; i >= 0; i--) {
-      const date = new Date(now.getTime() - i * 24 * 60 * 60 * 1000)
-      const value = Math.random() * 100 // Random value between 50-150
-      data.chartData.xData.push(date.toISOString().split('T')[0])
-      data.chartData.seriesData[0].data.push(Math.round(value * 100) / 100)
-    }
-
-    return data
-  }
-
-  private generateDummyValue(): number {
-    return Math.round((Math.random() * 100 + 50) * 100) / 100 // Random value between 50-150
+    this.containerWidth = container.clientWidth
+    this.containerHeight = container.clientHeight
   }
 
   private cleanup(): void {
-    if (this.resizeTimeout) {
-      clearTimeout(this.resizeTimeout)
-      this.resizeTimeout = null
-    }
-
-    if (this.resizeObserver) {
-      this.resizeObserver.disconnect()
-      this.resizeObserver = null
-    } else {
-      // Remove window resize listener if it was added as fallback
-      window.removeEventListener('resize', this.handleResize)
+    if (this.detachResize) {
+      this.detachResize()
+      this.detachResize = null
     }
 
     if (this.myChart) {
@@ -409,145 +403,66 @@ export default class BigNumberChart extends Vue {
       this.myChart = null
     }
   }
-
-  public updateValue(value: number): void {
-    // Empty or comment out, as no sample refresh needed
-  }
 }
 </script>
 
 <style scoped>
 .big-stat-panel {
   position: relative;
-  background: transparent;
-  border-radius: 8px;
-  padding: 12px;
-  box-sizing: border-box;
-}
-
-.chart-container {
-  position: absolute;
-  top: 0;
-  left: 0;
   width: 100%;
   height: 100%;
-  z-index: 1;
+  min-width: 120px;
+  min-height: 80px;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  box-sizing: border-box;
 }
 
 .value-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
   align-items: center;
-  z-index: 2;
-  pointer-events: none;
-  padding: 12px;
+  justify-content: center;
+  padding: 0 16px;
   box-sizing: border-box;
+  overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
-}
-
-.panel-title {
-  font-size: 12px;
-  font-weight: 500;
-  color: #6c757d;
-  margin-bottom: 8px;
-  font-family: 'system-ui', -apple-system, sans-serif;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
 }
 
 .big-value {
-  font-size: 72px;
   font-weight: 600;
-  color: #262626;
-  font-family: 'system-ui', -apple-system, sans-serif;
-  line-height: 1;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
   text-align: center;
-  margin-bottom: 4px;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-  position: relative;
-  z-index: 3;
-  user-select: none;
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
+  white-space: nowrap;
 }
 
+/* Inline with the value so the two share a baseline. */
 .value-unit {
-  font-size: 14px;
+  margin-left: 4px;
   font-weight: 400;
-  color: #8c8c8c;
-  font-family: 'system-ui', -apple-system, sans-serif;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-  position: relative;
-  z-index: 3;
-  user-select: none;
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
+  color: var(--color-text-light);
 }
 
-.extracted-field {
-  font-size: 12px;
-  font-weight: 400;
-  color: #999;
-  font-family: 'system-ui', -apple-system, sans-serif;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-  position: relative;
-  z-index: 3;
-  user-select: none;
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
-  opacity: 0.8;
+/*
+ * Full-bleed sparkline: flush with the card's left, right and bottom edges and
+ * clipped by the card's rounded corners.
+ */
+.chart-container {
+  flex: 0 0 32%;
+  min-height: 22px;
+  width: 100%;
 }
 
 .no-data-background {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #999;
-  font-size: 14px;
-  z-index: 1;
-}
-
-.no-data {
-  font-size: 24px;
-  font-weight: 600;
-  color: #999;
-}
-
-/* Dark theme styles */
-:global(.dark) .panel-title {
-  color: #b3b3b3;
-}
-
-:global(.dark) .big-value {
-  color: #f0f0f0;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-}
-
-:global(.dark) .value-unit {
-  color: #b3b3b3;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-}
-
-:global(.dark) .extracted-field {
-  color: #888;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  color: var(--color-text-light);
+  font-size: 12px;
 }
 </style>

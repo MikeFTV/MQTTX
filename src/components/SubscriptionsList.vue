@@ -16,26 +16,48 @@
       <div
         v-for="(sub, index) in subsList"
         :key="index"
-        :class="['topics-item', { active: index === topicActiveIndex, disabled: sub.disabled }]"
+        :class="[
+          'topics-item',
+          {
+            active: sub.topic === activeTopic,
+            disabled: sub.disabled,
+          },
+        ]"
         :style="{
-          background: `${sub.color}10`,
+          background: `${sub.color}${TOPIC_TINT_ALPHA}`,
         }"
-        @click="handleClickTopic(sub, index)"
+        @click="handleClickTopic(sub)"
         @contextmenu.prevent="handleContextMenu(sub, $event)"
       >
         <div
           :style="{
-            background: `${sub.color}`,
+            background: sub.color,
           }"
           class="topics-color-line"
         ></div>
-        <el-popover
-          placement="top"
-          trigger="hover"
-          popper-class="topic-tooltip"
-          :open-delay="600"
-          :content="getPopoverContent(copySuccess, sub)"
-        >
+        <el-popover placement="top" trigger="hover" popper-class="topic-tooltip" :open-delay="600">
+          <div class="topic-tooltip-content">
+            <div :class="{ invisible: copySuccess }">
+              <p>Topic: {{ sub.topic }}</p>
+              <p v-if="sub.subscriptionIdentifier">
+                {{ $tc('connections.subscriptionIdentifier') }}: {{ sub.subscriptionIdentifier }}
+              </p>
+              <template v-if="Object.keys(sub.userProperties || {}).length">
+                <p class="props-title">{{ $tc('connections.userProperties') }}:</p>
+                <p
+                  v-for="(prop, propIndex) in userPropertiesList(sub.userProperties)"
+                  :key="propIndex"
+                  class="prop-row"
+                >
+                  {{ prop.key }}:
+                  <span :class="{ 'empty-value': prop.value === '' }">{{
+                    prop.value === '' ? '(empty)' : prop.value
+                  }}</span>
+                </p>
+              </template>
+            </div>
+            <p v-if="copySuccess" class="copied">{{ $tc('connections.topicCopied') }}</p>
+          </div>
           <a
             slot="reference"
             v-clipboard:copy="sub.topic"
@@ -43,7 +65,7 @@
             href="javascript:;"
             class="topic"
             :style="{
-              color: sub.color,
+              color: topicTextColor(sub.color, theme),
             }"
             @click.stop="stopClick"
           >
@@ -51,7 +73,7 @@
           </a>
         </el-popover>
         <span class="qos">QoS {{ sub.qos }}</span>
-        <a href="javascript:;" class="close" @click.stop="unsubscribe(sub)">
+        <a href="javascript:;" class="close" @click.stop="removeSubscription(sub)">
           <i :class="unsubLoading ? 'el-icon-loading' : 'el-icon-close'"></i>
         </a>
       </div>
@@ -150,7 +172,7 @@
               <el-color-picker v-model="topicColor" size="mini" color-format="hex" :predefine="predefineColors">
               </el-color-picker>
               <el-input v-model="topicColor" size="small" placeholder="#34c388">
-                <i slot="suffix" title="Refresh" class="el-icon-refresh" @click="setColor"> </i>
+                <i slot="suffix" :title="$t('common.refresh')" class="el-icon-refresh" @click="setColor"> </i>
               </el-input>
             </el-form-item>
           </el-col>
@@ -218,6 +240,9 @@
                   </el-select>
                 </el-form-item>
               </el-col>
+              <el-col :span="24">
+                <KeyValueEditor :title="$t('connections.userProperties')" v-model="subRecord.userProperties" />
+              </el-col>
             </div>
           </template>
         </el-form>
@@ -228,31 +253,35 @@
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { MqttClient } from 'mqtt'
+import { MqttClient, IClientSubscribeOptions } from 'mqtt'
 import { Getter, Action } from 'vuex-class'
 import VueI18n from 'vue-i18n'
 import _ from 'lodash'
-import { defineColors, getRandomColor } from '@/utils/colors'
+import { defineColors, getRandomColor, topicTextColor, TOPIC_TINT_ALPHA } from '@/utils/colors'
 import LeftPanel from '@/components/LeftPanel.vue'
 import MyDialog from '@/components/MyDialog.vue'
 import Contextmenu from '@/components/Contextmenu.vue'
+import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
 import { getSubscriptionId } from '@/utils/idGenerator'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
 import { LeftValues } from '@/utils/styles'
 import getErrorReason from '@/utils/mqttErrorReason'
+import { hasPersistentSession, setSubscribeMQTT5Properties } from '@/utils/subscriptionUtils'
 
 @Component({
   components: {
     LeftPanel,
     MyDialog,
     Contextmenu,
+    KeyValueEditor,
   },
 })
 export default class SubscriptionsList extends Vue {
   @Prop({ required: true }) public connectionId!: string
   @Prop({ required: true }) public record!: ConnectionModel
+  @Prop({ type: String, default: '' }) public activeTopic!: string
   @Prop({ type: String, default: '40px' }) public top!: string
 
   @Action('CHANGE_SUBSCRIPTIONS') private changeSubs!: (payload: Subscriptions) => void
@@ -264,11 +293,13 @@ export default class SubscriptionsList extends Vue {
   @Getter('autoResub') private autoResub!: boolean
   @Getter('topicWhitespaceDetection') private topicWhitespaceDetection!: boolean
 
+  private topicTextColor = topicTextColor
+  private TOPIC_TINT_ALPHA = TOPIC_TINT_ALPHA
   private topicColor = ''
   private client: Partial<MqttClient> = {
     connected: false,
   }
-  public showDialog: boolean = false
+  public showDialog = false
   private subRecord: SubscriptionModel = {
     id: getSubscriptionId(),
     topic: 'testtopic/#',
@@ -280,12 +311,12 @@ export default class SubscriptionsList extends Vue {
     rap: false,
     rh: 0,
     subscriptionIdentifier: undefined,
+    userProperties: undefined,
   }
   private retainHandling: RetainHandlingList = [0, 1, 2]
   private qosOption: QoSList = [0, 1, 2]
   private subsList: SubscriptionModel[] = []
   private copySuccess = false
-  private topicActiveIndex: number | null = null
   private subLoading = false
   private unsubLoading = false
   private showContextmenu = false
@@ -331,12 +362,6 @@ export default class SubscriptionsList extends Vue {
 
   get leftValue(): string {
     return this.showConnectionList ? LeftValues.Show : LeftValues.Hide
-  }
-
-  @Watch('$route.params.id')
-  private handleIdChanged() {
-    this.$emit('onClickTopic', this.topicActiveIndex, true)
-    this.topicActiveIndex = null
   }
 
   @Watch('record')
@@ -426,7 +451,9 @@ export default class SubscriptionsList extends Vue {
   private saveTopicToSubList(topic: string, qos: QoS, index?: number, aliasArr?: string[], id?: string): void {
     const existTopicIndex: number = this.subsList.findIndex((item: SubscriptionModel) => item.topic === topic)
     if (existTopicIndex !== -1) {
-      this.subsList[existTopicIndex].qos = qos
+      // Re-subscribing an existing topic: sync the record with the options just sent to the broker
+      const { nl, rap, rh, subscriptionIdentifier, userProperties } = this.subRecord
+      Object.assign(this.subsList[existTopicIndex], { qos, nl, rap, rh, subscriptionIdentifier, userProperties })
     } else {
       let { topic: unuseTopic, id: recordID, color, alias, ...others } = this.subRecord
       if (index !== undefined && aliasArr !== undefined) {
@@ -464,7 +491,7 @@ export default class SubscriptionsList extends Vue {
   }
 
   public async subscribe(
-    { topic, alias, qos, nl, rap, rh, subscriptionIdentifier, disabled, id }: SubscriptionModel,
+    { topic, alias, qos, nl, rap, rh, subscriptionIdentifier, userProperties, disabled, id }: SubscriptionModel,
     isAuto?: boolean,
     enable?: boolean,
   ) {
@@ -476,21 +503,24 @@ export default class SubscriptionsList extends Vue {
         topic,
         qos,
         subscriptionIdentifier,
+        userProperties,
         disabled,
         color: getRandomColor(),
+        // Automatic subscribes share `subRecord`, so a fresh id is needed for each new topic; otherwise
+        // every topic would be persisted under the same primary key and overwrite the previous one
+        id: id ?? getSubscriptionId(),
       })
     }
-    let isFinished = false
+    let finish!: () => void
+    const finished = new Promise<void>((resolve) => (finish = resolve))
 
     if (this.client.subscribe) {
       const topicsArr = this.multiTopics ? [...new Set(topic.split(','))].filter(Boolean) : topic
       const aliasArr = this.multiTopics ? alias?.split(',') : alias
-      let properties: { subscriptionIdentifier: number } | undefined = undefined
-      if (this.record.mqttVersion === '5.0' && subscriptionIdentifier) {
-        properties = {
-          subscriptionIdentifier,
-        }
-      } else if (this.record.mqttVersion !== '5.0') {
+      let properties: IClientSubscribeOptions['properties'] = undefined
+      if (this.record.mqttVersion === '5.0') {
+        properties = setSubscribeMQTT5Properties({ subscriptionIdentifier, userProperties })
+      } else {
         nl = undefined
         rap = undefined
         rh = undefined
@@ -500,7 +530,7 @@ export default class SubscriptionsList extends Vue {
         if (error) {
           this.$emit('onSubError', error.toString(), `Topics: ${JSON.stringify(topicsArr)}`)
           this.$log.error(`Error subscribing to topic: ${error}`)
-          isFinished = true
+          finish()
           return false
         }
         const successSubscriptions: string[] = []
@@ -518,7 +548,12 @@ export default class SubscriptionsList extends Vue {
           })
         }
         if (!successSubscriptions.length) {
-          isFinished = true
+          // Rejected grants report their error on a timer; callers expect the error before subscribe() resolves
+          if (granted?.length) {
+            setTimeout(finish, 0)
+          } else {
+            finish()
+          }
           return false
         }
         if (enable) {
@@ -538,19 +573,11 @@ export default class SubscriptionsList extends Vue {
         }
         await this.syncSubscriptions(this.subsList, true)
         successSubscriptions.length && this.$log.info(`Successfully subscribed to topic: ${successSubscriptions}`)
-        isFinished = true
+        finish()
       })
     }
 
-    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-    // TODO: maybe we should replace mqtt.js to mqtt-async.js
-    await new Promise(async (resolve) => {
-      // long pool query base on sleep
-      while (!isFinished) {
-        await sleep(100)
-      }
-      resolve(isFinished)
-    })
+    await finished
   }
 
   // Sync subscriptions list with persistent storage.
@@ -569,20 +596,24 @@ export default class SubscriptionsList extends Vue {
 
   private async updateSub() {
     if (!this.selectedTopic) {
+      this.subLoading = false
       return
     }
     const selectedTopic = this.selectedTopic
     const disabled = this.subRecord.disabled
     const res = await this.unsubscribe({ ...selectedTopic, disabled }, disabled)
     if (!res) {
+      this.subLoading = false
       return
     }
     if (!disabled) {
+      // subLoading is reset in the subscribe callback
       this.subscribe(this.subRecord)
       return
     }
     const updatedSubs = this.subsList.map((sub) => (sub.id === selectedTopic.id ? { ...this.subRecord } : sub))
     await this.syncSubscriptions(updatedSubs, true)
+    this.subLoading = false
   }
 
   private unsubscribe(row: SubscriptionModel, disable?: boolean): Promise<boolean> {
@@ -599,7 +630,7 @@ export default class SubscriptionsList extends Vue {
         return false
       }
       this.unsubLoading = true
-      const { topic, qos, disabled } = row
+      const { topic, qos } = row
       if (this.client.unsubscribe) {
         this.client.unsubscribe(topic, { qos }, async (error) => {
           this.unsubLoading = false
@@ -609,35 +640,58 @@ export default class SubscriptionsList extends Vue {
             return false
           }
           if (this.record.id) {
-            let payload: {
-              id: string
-              subscriptions: SubscriptionModel[]
-            } = {
-              id: this.record.id,
-              subscriptions: [],
-            }
-            if (disable) {
-              payload.subscriptions = this.setSubsDisable(topic, disabled)
-              this.$log.info(`Disabled topic: ${topic}`)
-            } else {
-              payload.subscriptions = this.subsList.filter((sub: SubscriptionModel) => sub.topic !== topic)
-              this.$log.info(`Removed topic: ${topic}`)
-            }
-            await this.syncSubscriptions(payload.subscriptions)
-            this.$emit('deleteTopic', topic)
+            await this.removeLocalSubscription(row, disable)
             this.$log.info(`Unsubscribe topic: ${topic}`)
             resolve(true)
             return true
           }
+          resolve(false)
+          return false
         })
+      } else {
+        resolve(false)
       }
     })
+  }
+
+  // Remove or disable a subscription, also while disconnected unless the broker keeps it in a persistent session
+  public async removeSubscription(row: SubscriptionModel, disable?: boolean): Promise<boolean> {
+    if (this.client?.connected) {
+      return this.unsubscribe(row, disable)
+    }
+    if (hasPersistentSession(this.record)) {
+      this.$notify({
+        title: this.$tc('connections.persistentSessionUnsubscribe'),
+        message: '',
+        type: 'warning',
+        duration: 3000,
+        offset: 30,
+      })
+      return false
+    }
+    // A reconnecting client resubscribes its cached topics; this drops the topic and queues an UNSUBSCRIBE ahead of that
+    if (this.client?.reconnecting && !this.client.disconnecting) {
+      this.client.unsubscribe?.(row.topic)
+    }
+    await this.removeLocalSubscription(row, disable)
+    return true
+  }
+
+  private async removeLocalSubscription({ topic, disabled }: SubscriptionModel, disable?: boolean) {
+    if (disable) {
+      await this.syncSubscriptions(this.setSubsDisable(topic, disabled))
+      this.$log.info(`Disabled topic: ${topic}`)
+    } else {
+      await this.syncSubscriptions(this.subsList.filter((sub: SubscriptionModel) => sub.topic !== topic))
+      this.$log.info(`Removed topic: ${topic}`)
+    }
   }
 
   private resetSubs() {
     const form = this.getSubForm()
     form?.clearValidate()
     form?.resetFields()
+    this.subLoading = false
     this.subRecord.topic = 'testtopic/#'
     this.subRecord.qos = 0
     this.subRecord.alias = ''
@@ -645,6 +699,7 @@ export default class SubscriptionsList extends Vue {
     this.subRecord.rap = false
     this.subRecord.rh = 0
     this.subRecord.subscriptionIdentifier = undefined
+    this.subRecord.userProperties = undefined
     this.subRecord.disabled = false
     this.selectedTopic = null
   }
@@ -676,17 +731,9 @@ export default class SubscriptionsList extends Vue {
     return true
   }
 
-  private handleClickTopic(item: SubscriptionModel, index: number) {
-    if (item.disabled) {
-      return
-    }
-    if (this.topicActiveIndex === null || this.topicActiveIndex !== index) {
-      this.topicActiveIndex = index
-      this.$emit('onClickTopic', item, false)
-    } else if (this.topicActiveIndex === index) {
-      this.topicActiveIndex = null
-      this.$emit('onClickTopic', item, true)
-    }
+  private handleClickTopic(item: SubscriptionModel) {
+    if (item.disabled) return
+    this.$emit('onClickTopic', item)
   }
 
   private handleContextMenu(row: SubscriptionModel, event: MouseEvent) {
@@ -723,18 +770,12 @@ export default class SubscriptionsList extends Vue {
     }
   }
 
-  private getPopoverContent(copied: boolean, sub: SubscriptionModel): string {
-    if (copied) {
-      return this.$tc('connections.topicCopied')
-    }
-    let topicString = sub.topic
-    if (sub.subscriptionIdentifier) {
-      topicString = `
-        Topic: ${topicString},
-        ${this.$tc('connections.subscriptionIdentifier')}: ${sub.subscriptionIdentifier}
-      `
-    }
-    return topicString
+  private userPropertiesList(
+    userProperties: NonNullable<SubscriptionModel['userProperties']>,
+  ): { key: string; value: string }[] {
+    return Object.entries(userProperties).flatMap(([key, value]) =>
+      (Array.isArray(value) ? value : [value]).map((item) => ({ key, value: item })),
+    )
   }
 
   private getTopicDisabled() {
@@ -743,6 +784,13 @@ export default class SubscriptionsList extends Vue {
 
   private async setTopicDisabled(disable: boolean) {
     this.showContextmenu = false
+    if (!this.selectedTopic) {
+      return
+    }
+    if (disable) {
+      await this.removeSubscription({ ...this.selectedTopic, disabled: true }, true)
+      return
+    }
     if (!this.client || !this.client.connected) {
       this.$notify({
         title: this.$tc('connections.notConnect'),
@@ -753,15 +801,8 @@ export default class SubscriptionsList extends Vue {
       })
       return
     }
-    if (!this.selectedTopic) {
-      return
-    }
     this.selectedTopic.disabled = disable
-    if (disable) {
-      await this.unsubscribe(this.selectedTopic, true)
-    } else {
-      await this.subscribe(this.selectedTopic, false, true)
-    }
+    await this.subscribe(this.selectedTopic, false, true)
   }
 
   private created() {
@@ -892,7 +933,7 @@ export default class SubscriptionsList extends Vue {
         height: 24px;
       }
       .topic {
-        max-width: 120px;
+        max-width: calc(100% - 55px);
         margin-left: 5px;
         display: inline-block;
         white-space: nowrap;
@@ -983,12 +1024,7 @@ export default class SubscriptionsList extends Vue {
         }
       }
     }
-    a.collapse-btn {
-      color: var(--color-text-light);
-      font-size: 1rem;
-      position: relative;
-      top: 1px;
-    }
+    @include collapse-btn-icon;
     @include collapse-btn-transform(0deg, 180deg);
     .icon-oper {
       color: var(--color-text-default);
@@ -1046,6 +1082,37 @@ export default class SubscriptionsList extends Vue {
   text-align: center;
   min-width: 120px;
   border-radius: 8px;
+  .topic-tooltip-content {
+    position: relative;
+    max-width: 320px;
+    text-align: left;
+    p {
+      margin: 0;
+      overflow-wrap: anywhere;
+      &.props-title {
+        margin-top: 6px;
+        opacity: 0.75;
+      }
+      &.prop-row {
+        padding-left: 8px;
+      }
+    }
+    .copied {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      right: 0;
+      transform: translateY(-50%);
+      text-align: center;
+    }
+    .invisible {
+      visibility: hidden;
+    }
+    .empty-value {
+      font-style: italic;
+      opacity: 0.75;
+    }
+  }
   .popper__arrow::after {
     bottom: 0px !important;
     border-top-color: var(--color-bg-popover) !important;

@@ -5,6 +5,21 @@
         <div class="topbar">
           <div class="connection-head">
             <el-tooltip
+              v-if="!showConnectionList"
+              placement="bottom"
+              :effect="theme !== 'light' ? 'light' : 'dark'"
+              :open-delay="500"
+              :content="$t('connections.showConnections')"
+            >
+              <a
+                href="javascript:;"
+                class="show-connections-button"
+                @click="toggleShowConnectionList({ showConnectionList: true })"
+              >
+                <i class="iconfont icon-show-connections"></i>
+              </a>
+            </el-tooltip>
+            <el-tooltip
               :disabled="!showTitleTooltip"
               :effect="theme !== 'light' ? 'light' : 'dark'"
               :content="titleName"
@@ -64,6 +79,16 @@
                 <i class="iconfont icon-edit"></i>
               </a>
             </el-tooltip>
+            <el-tooltip
+              placement="bottom"
+              :effect="theme !== 'light' ? 'light' : 'dark'"
+              :open-delay="1000"
+              :content="$t('connections.clearHistory')"
+            >
+              <a class="clear-history-btn" href="javascript:;" @click="handleMsgClear">
+                <i class="iconfont icon-clear-history"></i>
+              </a>
+            </el-tooltip>
             <el-dropdown class="connection-oper" trigger="click" @command="handleCommand">
               <a href="javascript:;">
                 <i class="iconfont icon-more"></i>
@@ -71,9 +96,6 @@
               <el-dropdown-menu class="connection-oper-item" slot="dropdown">
                 <el-dropdown-item command="searchByTopic">
                   <i class="iconfont icon-search"></i>{{ $t('connections.searchByTopic') }}
-                </el-dropdown-item>
-                <el-dropdown-item command="clearHistory">
-                  <i class="iconfont icon-clear-history"></i>{{ $t('connections.clearHistory') }}
                 </el-dropdown-item>
                 <el-dropdown-item command="disconnect" :disabled="!client.connected">
                   <i class="el-icon-switch-button"></i>{{ $t('connections.disconnect') }}
@@ -125,13 +147,13 @@
     <div
       class="connections-detail-main right-content"
       :style="{
-        paddingTop: showClientInfo ? msgTop.open : msgTop.close,
+        paddingTop: msgTopValue,
         paddingBottom: `${msgBottom}px`,
         marginLeft: marginLeft,
       }"
     >
       <div class="connections-body">
-        <div ref="filterBar" class="filter-bar" :style="{ top: showClientInfo ? bodyTop.open : bodyTop.close }">
+        <div ref="filterBar" class="filter-bar" :style="{ top: bodyTopValue }">
           <div class="message-type">
             <el-select class="received-type-select" size="mini" v-model="receivedMsgType">
               <el-option-group :label="$t('connections.receivedPayloadDecodedBy')">
@@ -139,6 +161,30 @@
                 </el-option>
               </el-option-group>
             </el-select>
+            <div v-if="activeTopic" class="topic-filter">
+              <el-tooltip
+                placement="bottom"
+                :effect="theme !== 'light' ? 'light' : 'dark'"
+                :open-delay="500"
+                :content="`${$t('connections.topicFilter')}: ${activeTopic}`"
+              >
+                <span class="topic-filter-chip">
+                  <svg class="topic-filter-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2 3h12l-4.5 5.5V13l-3 1.5v-6z" />
+                  </svg>
+                  <span class="topic-filter-dot" :style="{ background: topicFilterColor }"></span>
+                  <span class="topic-filter-value">{{ activeTopic }}</span>
+                  <button
+                    type="button"
+                    class="clear-topic-filter"
+                    :aria-label="$t('connections.clearTopicFilter')"
+                    @click="clearTopicFilter"
+                  >
+                    <i class="el-icon-close"></i>
+                  </button>
+                </span>
+              </el-tooltip>
+            </div>
             <MsgTypeTabs v-model="msgType" @change="handleMsgTypeChanged" />
           </div>
         </div>
@@ -148,7 +194,8 @@
           :subsVisible.sync="showSubs"
           :connectionId="$route.params.id"
           :record="record"
-          :top="showClientInfo ? bodyTop.open : bodyTop.close"
+          :activeTopic="activeTopic"
+          :top="bodyTopValue"
           @onClickTopic="handleTopicClick"
           @deleteTopic="handleTopicDelete"
         />
@@ -204,7 +251,7 @@ import { throttleTime } from 'rxjs/operators'
 import { deleteConnection, updateConnection, updateConnectionMessage } from '@/utils/api/connection'
 import time from '@/utils/time'
 import matchSearch from '@/utils/matchSearch'
-import topicMatch, { matchTopicMethod } from '@/utils/topicMatch'
+import { matchTopicMethod } from '@/utils/topicMatch'
 import { createClient } from '@/utils/mqttUtils'
 import { getMessageId } from '@/utils/idGenerator'
 
@@ -222,15 +269,11 @@ import historyMessageHeaderService from '@/utils/api/historyMessageHeaderService
 import historyMessagePayloadService from '@/utils/api/historyMessagePayloadService'
 import { jsonParse, jsonStringify } from '@/utils/jsonUtils'
 import getErrorReason from '@/utils/mqttErrorReason'
+import { gunzipIfCompressed } from '@/utils/gzip'
 
 type MessageType = 'all' | 'received' | 'publish'
-type CommandType = 'searchByTopic' | 'clearHistory' | 'disconnect' | 'deleteConnect'
+type CommandType = 'searchByTopic' | 'disconnect' | 'deleteConnect'
 type PayloadConvertType = 'base64' | 'hex'
-
-interface Top {
-  open: string
-  close: string
-}
 
 @Component({
   components: {
@@ -251,6 +294,9 @@ export default class ConnectionsDetail extends Vue {
   @Action('REMOVE_ACTIVE_CONNECTION') private removeActiveConnection!: (payload: { readonly id: string }) => void
   @Action('SHOW_CLIENT_INFO') private changeShowClientInfo!: (payload: ClientInfo) => void
   @Action('UNREAD_MESSAGE_COUNT_INCREMENT') private unreadMessageIncrement!: (payload: UnreadMessage) => void
+  @Action('TOGGLE_SHOW_CONNECTION_LIST') private toggleShowConnectionList!: (payload: {
+    showConnectionList: boolean
+  }) => void
 
   @Getter('currentLang') private getterLang!: Language
   @Getter('activeConnection') private activeConnection: $TSFixed
@@ -261,6 +307,8 @@ export default class ConnectionsDetail extends Vue {
   @Getter('showClientInfo') private clientInfoVisibles!: {
     [id: string]: boolean
   }
+  @Getter('showConnectionList') private showConnectionList!: boolean
+  @Getter('decompressGzip') private decompressGzip!: boolean
 
   /**
    * Notice: when we jump order by `other page` -> `creation page` -> `connection page`,
@@ -309,6 +357,9 @@ export default class ConnectionsDetail extends Vue {
   private messageListMarginTop: number = 19
   private messagesAddedNewItem: boolean = false
   private activeTopic = ''
+  private messageQueryVersion = 0
+  private connectionTopbarHeight = 0
+  private topbarResizeObserver: ResizeObserver | null = null
   private selectedMessage: MessageModel | null = null
   private contextmenuConfig: ContextmenuModel = {
     top: 0,
@@ -410,6 +461,7 @@ export default class ConnectionsDetail extends Vue {
     const connectionFooter: HTMLElement = this.$refs.connectionFooter as HTMLElement
     const connectionTopbar: HTMLElement = this.$refs.connectionTopbar as HTMLElement
     const filterBar: HTMLElement = this.$refs.filterBar as HTMLElement
+    this.connectionTopbarHeight = connectionTopbar.offsetHeight
     const filterBarOffsetHeight = filterBar.offsetHeight
 
     this.messageListMarginTop = filterBarOffsetHeight > 56 ? filterBarOffsetHeight - 37 : 19
@@ -475,23 +527,27 @@ export default class ConnectionsDetail extends Vue {
     }
   }
 
-  get bodyTop(): Top {
-    return {
-      open: '249px',
-      close: '60px',
-    }
+  get bodyTopValue(): string {
+    if (this.connectionTopbarHeight) return `${this.connectionTopbarHeight}px`
+    return this.showClientInfo ? '249px' : '60px'
   }
 
-  get msgTop(): Top {
-    return {
-      open: '277px',
-      close: '86px',
-    }
+  get msgTopValue(): string {
+    if (this.connectionTopbarHeight) return `${this.connectionTopbarHeight + 27}px`
+    return this.showClientInfo ? '277px' : '86px'
+  }
+
+  // Only the dot carries the subscription color: a fully tinted chip in red/orange reads as an error.
+  get topicFilterColor(): string {
+    return this.record.subscriptions.find((sub) => sub.topic === this.activeTopic)?.color ?? ''
   }
 
   get marginLeft(): string {
-    const left = this.showSubs ? (this.largeDesktop ? '916px' : '676px') : this.largeDesktop ? '517px' : '397px'
-    return left
+    if (!this.showConnectionList) {
+      // ConnectionsList hidden: subtract its width (320px / 400px) from the offsets.
+      return this.showSubs ? (this.largeDesktop ? '516px' : '356px') : this.largeDesktop ? '116px' : '76px'
+    }
+    return this.showSubs ? (this.largeDesktop ? '916px' : '676px') : this.largeDesktop ? '517px' : '397px'
   }
 
   get subListRef(): SubscriptionsList {
@@ -500,6 +556,19 @@ export default class ConnectionsDetail extends Vue {
 
   get curConnectionId(): string {
     return this.$route.params.id
+  }
+
+  @Watch('$route.params.id')
+  private resetTopicFilter() {
+    this.activeTopic = ''
+    this.messageQueryVersion += 1
+  }
+
+  @Watch('record.subscriptions')
+  private handleSubscriptionsChanged() {
+    if (this.activeTopic && !this.record.subscriptions.some((sub) => sub.topic === this.activeTopic && !sub.disabled)) {
+      this.clearTopicFilter()
+    }
   }
 
   @Watch('record')
@@ -516,14 +585,6 @@ export default class ConnectionsDetail extends Vue {
     const oldMsgBottom = 160
     const offset = val - oldInputHeight
     this.msgBottom = oldMsgBottom + offset
-    const timer = setTimeout(() => {
-      this.setMessageListHeight()
-      clearTimeout(timer)
-    }, 500)
-  }
-
-  @Watch('showClientInfo')
-  private handleShowClientInfoChange() {
     const timer = setTimeout(() => {
       this.setMessageListHeight()
       clearTimeout(timer)
@@ -580,9 +641,6 @@ export default class ConnectionsDetail extends Vue {
       case 'deleteConnect':
         this.removeConnection()
         break
-      case 'clearHistory':
-        this.handleMsgClear()
-        break
       case 'searchByTopic':
         this.handleSearchOpen()
         break
@@ -601,11 +659,18 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
-  // Return messages
-  private getMessages() {
+  // Reapply all active filters together after every state transition.
+  private async getMessages() {
+    const version = ++this.messageQueryVersion
     this.messagesAddedNewItem = false
-    this.msgType = 'all'
-    this.messages = _.cloneDeep(this.record.messages)
+    let messages = this.record.messages.filter((message) => {
+      const typeMatches = this.msgType === 'all' || message.out === (this.msgType === 'publish')
+      return typeMatches && (!this.activeTopic || matchTopicMethod(this.activeTopic, message.topic))
+    })
+    if (this.searchVisible && this.searchTopic) {
+      messages = (await matchSearch(messages, 'topic', this.searchTopic)) || []
+    }
+    if (version === this.messageQueryVersion) this.messages = _.cloneDeep(messages)
   }
 
   // Clear messages
@@ -621,45 +686,24 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // Message type changed
-  private async handleMsgTypeChanged(type: MessageType) {
-    this.messagesAddedNewItem = false
-    const setChangedMessages = (changedType: MessageType, msgData: MessageModel[]) => {
-      if (type === 'received') {
-        this.messages = msgData.filter(($: MessageModel) => !$.out)
-      } else if (type === 'publish') {
-        this.messages = msgData.filter(($: MessageModel) => $.out)
-      } else {
-        this.messages = msgData.slice()
-      }
-    }
-    if (this.activeTopic !== '') {
-      const res = await topicMatch(this.record.messages, this.activeTopic)
-      if (res) {
-        setChangedMessages(type, res)
-      } else {
-        this.messages = [].slice()
-      }
-    } else {
-      setChangedMessages(type, this.record.messages)
-    }
+  private handleMsgTypeChanged(type: MessageType) {
+    this.msgType = type
+    return this.getMessages()
   }
 
   // Search messages
   private async searchByTopic() {
     this.searchLoading = true
-    setTimeout(() => {
+    try {
+      await this.getMessages()
+    } finally {
       this.searchLoading = false
-    }, 500)
-    this.getMessages()
-    if (this.searchTopic !== '') {
-      const $messages = _.cloneDeep(this.messages)
-      const res = await matchSearch($messages, 'topic', this.searchTopic)
-      if (res) {
-        this.messages = res.slice()
-      } else {
-        this.messages = [].slice()
-      }
     }
+  }
+
+  private clearTopicFilter() {
+    this.activeTopic = ''
+    return this.getMessages()
   }
 
   // Delete topic item
@@ -669,20 +713,9 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // Click topic item
-  private async handleTopicClick(sub: SubscriptionModel, reset: boolean) {
-    this.getMessages()
-    if (reset) {
-      this.activeTopic = ''
-      return false
-    }
-    this.activeTopic = sub.topic
-    const $messages = _.cloneDeep(this.messages)
-    const res = await topicMatch($messages, sub.topic)
-    if (res) {
-      this.messages = res.slice()
-    } else {
-      this.messages = [].slice()
-    }
+  private handleTopicClick(sub: SubscriptionModel) {
+    this.activeTopic = this.activeTopic === sub.topic ? '' : sub.topic
+    return this.getMessages()
   }
   private handleSearchOpen() {
     this.searchVisible = true
@@ -695,6 +728,7 @@ export default class ConnectionsDetail extends Vue {
   }
   private handleSearchClose() {
     this.searchVisible = false
+    this.searchTopic = ''
     this.getMessages()
   }
   private cancel() {
@@ -825,6 +859,13 @@ export default class ConnectionsDetail extends Vue {
   private onMessageArrived(id: string) {
     return (topic: string, payload: Buffer, packet: IPublishPacket) => {
       const { qos, retain, properties } = packet
+      if (this.decompressGzip) {
+        try {
+          payload = gunzipIfCompressed(payload)
+        } catch (error) {
+          this.$message.warning(`${this.$t('connections.receivedMsg')} ${error.toString()}`)
+        }
+      }
       const convertPayload = this.convertPayloadByType(payload, this.receivedMsgType, 'receive') as string
       const receivedMessage: MessageModel = {
         id: getMessageId(),
@@ -1057,6 +1098,9 @@ export default class ConnectionsDetail extends Vue {
   }
 
   private mounted() {
+    this.topbarResizeObserver = new ResizeObserver(() => this.setMessageListHeight())
+    this.topbarResizeObserver.observe(this.$refs.connectionTopbar as HTMLElement)
+
     this.setMessageListHeight()
     this.largeDesktop = document.body.clientWidth >= 1920 ? true : false
     window.onresize = () => {
@@ -1106,6 +1150,7 @@ export default class ConnectionsDetail extends Vue {
   }
 
   private beforeDestroy() {
+    this.topbarResizeObserver?.disconnect()
     // ipcRenderer.removeAllListeners('searchByTopic')
     this.removeClinetsMessageListener()
     this.scrollSubject.unsubscribe()
@@ -1139,6 +1184,13 @@ export default class ConnectionsDetail extends Vue {
             color: var(--color-text-light);
           }
         }
+        .icon-show-connections {
+          font-size: 20px;
+        }
+        a.show-connections-button {
+          color: var(--color-text-title);
+          margin-right: 12px;
+        }
         a.collapse-btn {
           font-size: 18px;
           float: right;
@@ -1162,7 +1214,8 @@ export default class ConnectionsDetail extends Vue {
         .connect-loading,
         .edit-btn,
         .connect-btn,
-        .new-window-btn {
+        .new-window-btn,
+        .clear-history-btn {
           margin-right: 12px;
         }
         .edit-btn {
@@ -1246,6 +1299,65 @@ export default class ConnectionsDetail extends Vue {
           .icon-zhedie {
             display: inline-block;
             transform: rotate(180deg);
+          }
+        }
+        .topic-filter {
+          display: flex;
+          flex: 1;
+          min-width: 0;
+          margin: 0 12px;
+          .topic-filter-chip {
+            display: inline-flex;
+            align-items: center;
+            max-width: 100%;
+            height: 24px;
+            padding: 0 2px 0 8px;
+            border: 1px solid var(--color-border-default);
+            border-radius: 12px;
+            background: var(--color-bg-primary);
+            color: var(--color-text-title);
+            font-size: 12px;
+          }
+          .topic-filter-icon {
+            flex-shrink: 0;
+            width: 12px;
+            height: 12px;
+            margin-right: 6px;
+            fill: none;
+            stroke: var(--color-text-default);
+            stroke-width: 1.5;
+            stroke-linejoin: round;
+          }
+          .topic-filter-dot {
+            flex-shrink: 0;
+            width: 8px;
+            height: 8px;
+            margin-right: 6px;
+            border-radius: 50%;
+          }
+          .topic-filter-value {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+          .clear-topic-filter {
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 18px;
+            height: 18px;
+            margin-left: 4px;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: transparent;
+            color: inherit;
+            cursor: pointer;
+            &:hover,
+            &:focus-visible {
+              background: var(--color-border-default);
+            }
           }
         }
         .message-type {

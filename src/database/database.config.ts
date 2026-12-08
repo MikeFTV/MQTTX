@@ -10,7 +10,8 @@ import HistoryMessageHeaderEntity from './models/HistoryMessageHeaderEntity'
 import HistoryMessagePayloadEntity from './models/HistoryMessagePayloadEntity'
 import HistoryConnectionEntity from './models/HistoryConnectionEntity'
 import WillEntity from './models/WillEntity'
-import CopilotEntity from './models/CopilotEntity'
+import AgentMessageEntity from './models/AgentMessageEntity'
+import AgentConversationEntity from './models/AgentConversationEntity'
 import TopicNodeEntity from './models/TopicNodeEntity'
 import DashboardEntity from './models/DashboardEntity'
 import WidgetEntity from './models/WidgetEntity'
@@ -52,6 +53,13 @@ import { changeDefaultLLMModel1727111519962 } from './migration/1727111519962-ch
 import { topicNodeTables1729246737362 } from './migration/1729246737362-topicNodeTables'
 import { reasonModelSupport1742835643809 } from './migration/1742835643809-reasonModelSupport'
 import { dashboardAndWidgetModels1759069904761 } from './migration/1759069904761-dashboardAndWidgetModels'
+import { koLang1783562195464 } from './migration/1783562195464-koLang'
+import { connectionPublishHistory1792046428069 } from './migration/1792046428069-connectionPublishHistory'
+import { copilotMessageParts1792077218407 } from './migration/1792077218407-copilotMessageParts'
+import { mqttxAgent1792081585810 } from './migration/1792081585810-mqttxAgent'
+import { agentConversations1792085966435 } from './migration/1792085966435-agentConversations'
+import { willPayloadType1793247861166 } from './migration/1793247861166-willPayloadType'
+import { batchPublishing1794317483954 } from './migration/1794317483954-batchPublishing'
 
 // Get store path; fall back when running in CLI (no Electron app)
 let STORE_PATH: string
@@ -114,6 +122,13 @@ const ORMConfig = {
     topicNodeTables1729246737362,
     reasonModelSupport1742835643809,
     dashboardAndWidgetModels1759069904761,
+    koLang1783562195464,
+    connectionPublishHistory1792046428069,
+    copilotMessageParts1792077218407,
+    mqttxAgent1792081585810,
+    agentConversations1792085966435,
+    willPayloadType1793247861166,
+    batchPublishing1794317483954,
   ],
   migrationsTableName: 'temp_migration_table',
   entities: [
@@ -127,7 +142,8 @@ const ORMConfig = {
     HistoryMessagePayloadEntity,
     WillEntity,
     HistoryConnectionEntity,
-    CopilotEntity,
+    AgentMessageEntity,
+    AgentConversationEntity,
     TopicNodeEntity,
     DashboardEntity,
     WidgetEntity,

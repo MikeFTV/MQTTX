@@ -14,8 +14,8 @@ export default class SettingEntity {
   @Column({ type: 'boolean', default: true })
   autoCheck!: boolean
 
-  @Column({ type: 'simple-enum', enum: ['zh', 'en', 'ja', 'tr', 'hu'], default: 'en' })
-  currentLang!: 'zh' | 'en' | 'ja' | 'tr' | 'hu'
+  @Column({ type: 'simple-enum', enum: ['zh', 'en', 'ja', 'tr', 'hu', 'ko'], default: 'en' })
+  currentLang!: 'zh' | 'en' | 'ja' | 'tr' | 'hu' | 'ko'
 
   @Column({ type: 'simple-enum', enum: ['light', 'dark', 'night'], default: 'light' })
   currentTheme!: 'light' | 'dark' | 'night'
@@ -36,7 +36,7 @@ export default class SettingEntity {
   jsonHighlight!: boolean
 
   @Column({ type: 'boolean', default: true })
-  enableCopilot!: boolean
+  enableAgent!: boolean
 
   @Column({ type: 'varchar', default: 'https://api.openai.com/v1' })
   openAIAPIHost!: string

@@ -2,29 +2,32 @@
   <DatabaseError v-if="connectDatabaseFailMessage" />
   <div class="home-view" v-else>
     <Leftbar />
+    <!-- Keep the iframe attached: removing it would reload the extension on return. -->
+    <Cloud v-if="cloudVisited" v-show="$route.name === 'Cloud'" />
     <RouterView />
     <Ipc @setTheme="setTheme" @setLang="setLang" />
     <Update v-if="updateActive" />
-    <Copilot ref="copilot" v-if="enableCopilot" :key="getterLang" />
+    <AgentPanel ref="agent" v-if="enableAgent" />
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { Component, Vue, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import { nativeTheme } from '@electron/remote'
 import Ipc from '@/components/Ipc.vue'
 import Leftbar from '@/components/Leftbar.vue'
 import DatabaseError from '@/components/DatabaseError.vue'
-import Copilot from '@/components/ai/Copilot.vue'
+import AgentPanel from '@/components/agent/AgentPanel.vue'
 
 @Component({
   components: {
     Ipc,
     Leftbar,
+    Cloud: () => import('@/views/cloud/index.vue'),
     Update: () => import('@/views/update/index.vue'),
     DatabaseError,
-    Copilot,
+    AgentPanel,
   },
 })
 export default class Home extends Vue {
@@ -32,10 +35,16 @@ export default class Home extends Vue {
   @Getter('currentLang') private getterLang!: Language
   @Getter('syncOsTheme') private syncOsTheme!: boolean
   @Getter('connectDatabaseFailMessage') private connectDatabaseFailMessage!: string
-  @Getter('enableCopilot') private enableCopilot!: boolean
+  @Getter('enableAgent') private enableAgent!: boolean
   @Action('TOGGLE_THEME') private actionTheme!: (payload: { currentTheme: string }) => void
   @Action('TOGGLE_LANG') private actionLang!: (payload: { currentLang: string }) => void
-  private updateActive: boolean = false
+  private updateActive = false
+  private cloudVisited = false
+
+  @Watch('$route.name', { immediate: true })
+  private onRouteChanged(): void {
+    if (this.$route.name === 'Cloud') this.cloudVisited = true
+  }
 
   private setTheme(theme: Theme): void {
     const { shouldUseDarkColors } = nativeTheme
@@ -67,19 +76,12 @@ export default class Home extends Vue {
 }
 </script>
 
-<style lang="scss" scope>
-@import '~@/assets/scss/mixins.scss';
-
+<style lang="scss" scoped>
 .home-view {
   height: 100%;
   background-color: var(--color-bg-primary);
-  .topbar {
-    @include flex-space-between;
-    min-height: 60px;
-    padding: 0 16px;
-    border-bottom: 1px solid var(--color-border-default);
-  }
-  .right-topbar {
+  // Shell classes sit on the routed views, which are outside this template.
+  ::v-deep .right-topbar {
     position: fixed;
     right: 0;
     z-index: 2;
@@ -89,13 +91,13 @@ export default class Home extends Vue {
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     border-bottom: 1px solid var(--color-border-default);
   }
-  .rightbar {
+  ::v-deep .rightbar {
     margin-left: 76px;
     height: 100%;
     background-color: var(--color-bg-primary);
     border-left: 1px solid var(--color-border-rightbar);
   }
-  .right-content {
+  ::v-deep .right-content {
     height: 100%;
     background-color: var(--color-bg-primary);
   }

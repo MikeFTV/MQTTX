@@ -1,5 +1,5 @@
 <template>
-  <div class="widget-config card-form">
+  <div class="widget-config card-form" :class="{ 'is-wide': isWide }">
     <div class="topbar">
       <div class="topbar-left">
         <a href="javascript:;" @click="$emit('cancel')"> <i class="el-icon-arrow-left"></i>{{ $t('common.back') }} </a>
@@ -12,178 +12,163 @@
       </div>
     </div>
 
-    <el-form ref="form" label-position="right" label-width="160px" :model="formModel" :rules="rules">
-      <!-- General Settings -->
-      <div class="widget-section-header">
-        <h3>{{ $t('viewer.general') }}</h3>
-      </div>
-      <el-card shadow="never" class="widget-section-body item-card">
-        <el-row :gutter="10">
-          <el-col :span="22">
-            <el-form-item label-width="93px" :label="$t('viewer.type')" prop="type">
-              <el-select size="mini" v-model="formModel.type">
-                <el-option
-                  v-for="type in availableTypes"
-                  :key="type"
-                  :label="type.charAt(0).toUpperCase() + type.slice(1)"
-                  :value="type"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="2"></el-col>
-          <el-col :span="22">
-            <el-form-item label-width="93px" :label="$t('viewer.title')" prop="title">
-              <el-input size="mini" v-model="formModel.title" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="2"></el-col>
-        </el-row>
-      </el-card>
-
-      <!-- Preview -->
-      <el-card shadow="never" class="preview-card">
-        <div class="preview-header">
-          <h3>{{ $t('viewer.preview') }}</h3>
-          <el-tooltip content="Refresh the preview with random data" placement="top">
-            <a href="javascript:;" class="icon-oper" @click="refreshPreview">
-              <i class="el-icon-refresh-right"></i>
-            </a>
-          </el-tooltip>
-        </div>
-        <div class="preview-body">
-          <div v-if="!formModel.type" class="preview-placeholder">{{ $t('common.noData') }}</div>
-          <div v-else class="preview-widget">
-            <WidgetRenderer
-              :key="`preview-${previewRefreshKey}`"
-              :widget="previewWidget"
-              :data="previewData"
-              style="width: 100%; height: 100%"
-            />
-          </div>
-        </div>
-      </el-card>
-
-      <!-- Type-Specific Options -->
-      <div v-if="formModel.type" class="widget-options">
-        <div class="widget-section-header">
-          <h3>{{ formModel.type }} {{ $t('viewer.options') }}</h3>
-        </div>
-        <component :is="optionsComponent" :options.sync="formModel.widgetOptions" />
-      </div>
-      <!-- Threshold Configuration -->
-      <el-card shadow="never" class="widget-section-body item-card">
-        <el-row :gutter="20">
-          <el-col :span="22">
-            <ThresholdEditor v-model="thresholds" :thresholds-type.sync="thresholdsType" />
-          </el-col>
-        </el-row>
-      </el-card>
-
-      <div class="widget-section-header">
-        <h3>{{ $t('viewer.dataSource') }}</h3>
-      </div>
-      <el-card shadow="never" class="widget-section-body item-card">
-        <el-row :gutter="10">
-          <el-col :span="22">
-            <el-form-item label-width="175px" :label="$t('viewer.connection')" prop="connectionId">
-              <ConnectionSelect v-model="formModel.connectionId" width="100%" size="mini" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="2"></el-col>
-          <el-col :span="22">
-            <el-form-item label-width="175px" :label="$t('viewer.topicPattern')" prop="topicPattern">
-              <TopicSelect
-                v-model="formModel.topicPattern"
-                :connection-id="formModel.connectionId || ''"
-                width="100%"
-                size="mini"
-              />
-            </el-form-item>
-          </el-col>
-          <el-col :span="2"></el-col>
-          <el-col :span="22">
-            <el-form-item
-              label-width="175px"
-              :label="$t('viewer.valueField')"
-              title="JSON path or field name for data extraction"
-            >
-              <el-input size="mini" v-model="formModel.valueField" placeholder="$.temp or temp" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="2"></el-col>
-        </el-row>
-      </el-card>
-
-      <div class="widget-section-header">
-        <h3>{{ $t('script.schemaTab') }}</h3>
-      </div>
-      <el-card shadow="never" class="widget-section-body item-card">
-        <!-- Schema Validation Warning -->
-        <div v-if="formModel.schemaValidationState === 'invalid'" class="schema-warning">
-          <el-alert
-            :title="formModel.schemaValidationError || 'Schema validation is failing'"
-            type="warning"
-            :closable="false"
-            show-icon
-          />
-        </div>
-
-        <el-row :gutter="10">
-          <el-col :span="22">
-            <el-form-item label-width="175px" :label="$t('script.schemaType')">
-              <el-select size="mini" v-model="formModel.schemaType">
-                <el-option label="None" :value="undefined" />
-                <el-option label="Protobuf" value="protobuf" />
-                <el-option label="Avro" value="avro" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="2"></el-col>
-          <el-col :span="22">
-            <el-form-item label-width="175px" :label="$t('script.schemaName')" title="Select stored schema">
-              <el-select
-                size="mini"
-                v-model="formModel.schemaId"
-                @change="handleSchemaChange"
-                :disabled="!formModel.schemaType"
-              >
-                <el-option
-                  v-for="schema in availableSchemas"
-                  :key="schema.id"
-                  :value="schema.id"
-                  :label="schema.name"
-                />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="2"></el-col>
-          <el-col v-if="formModel.schemaType === 'protobuf'" :span="22">
-            <el-form-item label-width="175px" :label="$t('viewer.messageName')" title="Protobuf message name">
-              <el-input size="mini" v-model="formModel.schemaMessageName" placeholder="MyMessage" />
-            </el-form-item>
-          </el-col>
-          <el-col v-if="formModel.schemaType === 'protobuf'" :span="2"></el-col>
-          <el-col :span="22">
-            <el-form-item label-width="175px" :label="$t('viewer.fallbackValue')">
-              <el-input
-                type="number"
-                size="mini"
-                v-model.number="formModel.fallbackValue"
-                placeholder="0"
-                style="width: 90%"
-              />
-              <el-tooltip :content="$t('viewer.fallbackValueTip')">
-                <a href="javascript:;" class="icon-oper" style="margin-left: 10px">
-                  <i class="el-icon-warning-outline"></i>
+    <div ref="body" class="widget-config-body">
+      <div class="widget-config-content">
+        <!-- Preview: left column when wide, first block when narrow -->
+        <div class="preview-column">
+          <section class="config-section">
+            <div class="config-section-head">
+              <h3 class="config-section-title">{{ $t('viewer.preview') }}</h3>
+              <el-tooltip :content="$t('viewer.refreshPreview')" placement="top">
+                <a href="javascript:;" class="icon-oper" @click="refreshPreview">
+                  <i class="el-icon-refresh-right"></i>
                 </a>
               </el-tooltip>
-            </el-form-item>
-          </el-col>
-          <el-col :span="2"></el-col>
-        </el-row>
-      </el-card>
-    </el-form>
+            </div>
+            <div class="preview-card">
+              <div class="preview-card-header">
+                <span class="preview-card-title">{{ previewTitle }}</span>
+              </div>
+              <div class="preview-body">
+                <div v-if="!formModel.type" class="preview-placeholder">{{ $t('common.noData') }}</div>
+                <div v-else class="preview-widget">
+                  <WidgetRenderer
+                    :key="`preview-${previewRefreshKey}`"
+                    :widget="previewWidget"
+                    :data="previewData"
+                    style="width: 100%; height: 100%"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <el-form ref="form" class="widget-form" label-position="top" :model="formModel" :rules="rules">
+          <!-- General Settings -->
+          <section class="config-section">
+            <div class="config-section-head">
+              <h3 class="config-section-title">{{ $t('viewer.general') }}</h3>
+            </div>
+            <el-card shadow="never" class="item-card">
+              <el-form-item :label="$t('viewer.type')" prop="type">
+                <el-select size="small" v-model="formModel.type">
+                  <el-option
+                    v-for="type in availableTypes"
+                    :key="type"
+                    :label="type.charAt(0).toUpperCase() + type.slice(1)"
+                    :value="type"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="$t('viewer.title')" prop="title">
+                <el-input size="small" v-model="formModel.title" />
+              </el-form-item>
+            </el-card>
+          </section>
+
+          <!-- Type-Specific Options -->
+          <section v-if="formModel.type" class="config-section">
+            <div class="config-section-head">
+              <h3 class="config-section-title">{{ formModel.type }} {{ $t('viewer.options') }}</h3>
+            </div>
+            <component :is="optionsComponent" :options.sync="formModel.widgetOptions" />
+          </section>
+
+          <!-- Threshold Configuration -->
+          <section class="config-section">
+            <div class="config-section-head">
+              <h3 class="config-section-title">{{ $t('viewer.thresholds') }}</h3>
+            </div>
+            <el-card shadow="never" class="item-card">
+              <ThresholdEditor v-model="thresholds" :thresholds-type.sync="thresholdsType" />
+            </el-card>
+          </section>
+
+          <!-- Data Source -->
+          <section class="config-section">
+            <div class="config-section-head">
+              <h3 class="config-section-title">{{ $t('viewer.dataSource') }}</h3>
+            </div>
+            <el-card shadow="never" class="item-card">
+              <el-form-item :label="$t('viewer.connection')" prop="connectionId">
+                <ConnectionSelect v-model="formModel.connectionId" width="100%" size="small" />
+              </el-form-item>
+              <el-form-item :label="$t('viewer.topicPattern')" prop="topicPattern">
+                <TopicSelect
+                  v-model="formModel.topicPattern"
+                  :connection-id="formModel.connectionId || ''"
+                  width="100%"
+                  size="small"
+                />
+              </el-form-item>
+              <el-form-item :label="$t('viewer.valueField')" title="JSON path or field name for data extraction">
+                <el-input size="small" v-model="formModel.valueField" placeholder="$.temp or temp" />
+              </el-form-item>
+            </el-card>
+          </section>
+
+          <!-- Schema -->
+          <section class="config-section">
+            <div class="config-section-head">
+              <h3 class="config-section-title">{{ $t('script.schemaTab') }}</h3>
+            </div>
+            <el-card shadow="never" class="item-card">
+              <!-- Schema Validation Warning -->
+              <div v-if="formModel.schemaValidationState === 'invalid'" class="schema-warning">
+                <el-alert
+                  :title="formModel.schemaValidationError || 'Schema validation is failing'"
+                  type="warning"
+                  :closable="false"
+                  show-icon
+                />
+              </div>
+
+              <el-form-item :label="$t('script.schemaType')">
+                <el-select size="small" v-model="formModel.schemaType">
+                  <el-option label="None" :value="undefined" />
+                  <el-option label="Protobuf" value="protobuf" />
+                  <el-option label="Avro" value="avro" />
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="$t('script.schemaName')" title="Select stored schema">
+                <el-select
+                  size="small"
+                  v-model="formModel.schemaId"
+                  @change="handleSchemaChange"
+                  :disabled="!formModel.schemaType"
+                >
+                  <el-option
+                    v-for="schema in availableSchemas"
+                    :key="schema.id"
+                    :value="schema.id"
+                    :label="schema.name"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item
+                v-if="formModel.schemaType === 'protobuf'"
+                :label="$t('viewer.messageName')"
+                title="Protobuf message name"
+              >
+                <el-input size="small" v-model="formModel.schemaMessageName" placeholder="MyMessage" />
+              </el-form-item>
+              <el-form-item>
+                <template #label>
+                  <span class="label-with-hint">
+                    {{ $t('viewer.fallbackValue') }}
+                    <el-tooltip :content="$t('viewer.fallbackValueTip')" placement="top">
+                      <i class="el-icon-warning-outline icon-oper"></i>
+                    </el-tooltip>
+                  </span>
+                </template>
+                <el-input type="number" size="small" v-model.number="formModel.fallbackValue" placeholder="0" />
+              </el-form-item>
+            </el-card>
+          </section>
+        </el-form>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -198,6 +183,9 @@ import ThresholdEditor from '@/components/ThresholdEditor.vue'
 import { widgetRegistry } from '@/widgets/widgetRegistry'
 import WidgetRenderer from '@/widgets/WidgetRenderer.vue'
 import useServices from '@/database/useServices'
+
+// Schema file extension per schema type (used to filter the schema picker).
+const SCHEMA_EXTENSIONS: Record<string, string> = { protobuf: 'proto', avro: 'avsc' }
 
 @Component({
   components: {
@@ -215,46 +203,18 @@ export default class WidgetConfig extends Vue {
 
   // Schema management (following UseScript pattern)
   private availableSchemas: ScriptModel[] = []
-  private defaultSchemaTypes = {
-    protobuf: {
-      extension: 'proto',
-    },
-    avro: {
-      extension: 'avsc',
-    },
-  }
 
-  private formModel: Partial<WidgetModel> = {
-    type: 'Big Number' as WidgetType,
-    title: '',
-
-    x: 0,
-    y: 0,
-    w: 4,
-    h: 6,
-    static: false,
-
-    connectionId: '',
-    topicPattern: '',
-    valueField: '',
-    fallbackValue: 0,
-
-    schemaType: undefined,
-    schemaId: '',
-    schemaMessageName: '',
-
-    widgetOptions: {},
-  }
+  private formModel: Partial<WidgetModel> = this.getBaseFormModel()
 
   // Threshold configuration (shared across all types)
   private thresholds: any[] = []
   private thresholdsType: 'Absolute' | 'Percentage' = 'Absolute'
 
   // Preview refresh key to force re-rendering
-  private previewRefreshKey: number = 0
+  private previewRefreshKey = 0
 
   // Flag to track initialization to prevent clearing schema values during setup
-  private isInitializing: boolean = true
+  private isInitializing = true
 
   get availableTypes() {
     return widgetRegistry.getAvailableTypes()
@@ -325,14 +285,6 @@ export default class WidgetConfig extends Vue {
   }
 
   // === THRESHOLD MANAGEMENT ===
-  private get effectiveThresholds() {
-    return this.formModel.widgetOptions?.thresholds || []
-  }
-
-  private get effectiveThresholdsType() {
-    return this.formModel.widgetOptions?.thresholdsType || 'Absolute'
-  }
-
   private updateThresholds(thresholds: any[], type: 'Absolute' | 'Percentage') {
     if (!this.formModel.widgetOptions) {
       this.formModel.widgetOptions = {}
@@ -359,8 +311,7 @@ export default class WidgetConfig extends Vue {
 
   get previewWidget(): WidgetModel | null {
     if (!this.formModel.type) return null
-
-    const defaults = widgetRegistry.getDefaultOptions(this.formModel.type || 'Big Number')
+    const defaults = widgetRegistry.getDefaultOptions(this.formModel.type)
 
     const previewOptions = {
       ...defaults,
@@ -371,7 +322,7 @@ export default class WidgetConfig extends Vue {
     return {
       id: 'preview-widget',
       dashboardId: 'preview',
-      type: this.formModel.type || '',
+      type: this.formModel.type,
       title: this.formModel.title || 'Sample Widget',
       schemaType: this.formModel.schemaType,
       schemaId: this.formModel.schemaId || '',
@@ -389,22 +340,55 @@ export default class WidgetConfig extends Vue {
     } as WidgetModel
   }
 
+  /**
+   * Title shown in the preview card header: the widget title when set, else the
+   * type name, matching how the dashboard card header reads.
+   */
+  get previewTitle(): string {
+    return this.formModel.title || this.formModel.type || ''
+  }
+
   async created() {
     await this.initializeComponent()
+  }
+
+  mounted() {
+    this.setupWidthObserver()
+  }
+
+  beforeDestroy() {
+    this.widthObserver?.disconnect()
+    this.widthObserver = null
+  }
+
+  // === LAYOUT WIDTH ===
+  private isWide = false
+  private widthObserver: ResizeObserver | null = null
+
+  /**
+   * Two columns from 880px of body width (see `.is-wide`). The project's sass is
+   * 1.32, so container queries are not available and a ResizeObserver is used.
+   */
+  private setupWidthObserver(): void {
+    const body = this.$refs.body as HTMLElement | undefined
+    if (!body) return
+
+    // 8px wider body than the 880px rule, so the switch needs 888.
+    const update = (width: number) => (this.isWide = width >= 888)
+    this.widthObserver = new ResizeObserver(([entry]) => update(entry.contentRect.width))
+    this.widthObserver.observe(body)
+    update(body.clientWidth)
   }
 
   private async initializeComponent() {
     this.isInitializing = true
 
     try {
-      // 1. Initialize form model
+      // 1. Initialize form model (also seeds the derived threshold state)
       this.initializeFormModel(this.initialWidget || undefined)
 
       // 2. Load external data
       await this.loadSchemas()
-
-      // 3. Setup derived state
-      this.initializeDerivedState()
     } finally {
       this.isInitializing = false
     }
@@ -441,12 +425,12 @@ export default class WidgetConfig extends Vue {
     const { scriptService } = useServices()
     const schemas: ScriptModel[] = (await scriptService.getAllSchema()) ?? []
 
-    if (!this.formModel.schemaType || !this.defaultSchemaTypes[this.formModel.schemaType]) {
+    const extension = this.formModel.schemaType ? SCHEMA_EXTENSIONS[this.formModel.schemaType] : undefined
+    if (!extension) {
       this.availableSchemas = []
       return
     }
 
-    const extension = this.defaultSchemaTypes[this.formModel.schemaType].extension
     this.availableSchemas = schemas.filter((s) => s.name.endsWith(extension))
   }
 
@@ -494,10 +478,6 @@ export default class WidgetConfig extends Vue {
 
   get defaultTitle(): string {
     return this.formModel.title || 'New Widget'
-  }
-
-  get isDataSourceConfigured(): boolean {
-    return !!this.formModel.connectionId && !!this.formModel.topicPattern
   }
 
   get previewValue() {
@@ -617,36 +597,28 @@ export default class WidgetConfig extends Vue {
 
         const payload: Partial<WidgetModel> = {
           ...this.formModel,
-          title: this.formModel.title || '' || this.defaultTitle,
+          title: this.defaultTitle,
         }
 
         this.$emit('save', payload)
       } catch (error) {
-        console.error('[WIDGET_CONFIG] Save error:', error)
+        this.$log?.error?.(`[WIDGET_CONFIG] Save error: ${(error as Error).toString()}`)
         this.$message.error(`Configuration error: ${(error as Error).message}`)
       }
     })
   }
 
   private get optionsComponent() {
-    if (!this.formModel.type) {
-      return null
-    }
-    let component = null
     switch (this.formModel.type) {
       case 'Big Number':
-        component = BigNumberConfig
-        break
+        return BigNumberConfig
       case 'Gauge':
-        component = GaugeConfig
-        break
+        return GaugeConfig
       case 'Line':
-        component = LineConfig
-        break
+        return LineConfig
       default:
-        component = null
+        return null
     }
-    return component
   }
 }
 </script>
@@ -656,112 +628,239 @@ export default class WidgetConfig extends Vue {
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 0 16px;
+  // Same 12px inset as the canvas cards.
+  padding: 0 12px;
+
   .topbar {
     -webkit-app-region: drag;
-    a {
-      -webkit-app-region: no-drag;
-    }
-  }
-  .topbar {
     position: sticky;
     top: 0;
     z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    // 48px bar + 1px: the divider continues the list panel's top border.
+    height: 49px;
     background-color: var(--color-bg-primary);
-  }
-  .el-form {
-    padding-top: 20px;
+    border-bottom: 1px solid var(--color-border-default);
+    // With the list open the divider starts one inset left; see `.with-list`.
+    margin: 0;
+    padding: 0;
+
+    a {
+      -webkit-app-region: no-drag;
+    }
+
+    .topbar-center h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--color-text-title);
+    }
+
+    .connect-btn {
+      font-size: 13px;
+      font-weight: 500;
+    }
   }
 
+  &.with-list .topbar {
+    margin-left: -12px;
+    padding-left: 12px;
+  }
+
+  .widget-config-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 0 40px;
+  }
+
+  .widget-config-content {
+    max-width: 1200px;
+  }
+
+  // Narrow (default): one column, preview first, not sticky.
+  .preview-column {
+    margin-bottom: 20px;
+
+    .config-section {
+      margin-bottom: 0;
+    }
+  }
+
+  // Wide: preview on the left and sticky, all form groups on the right.
+  &.is-wide .widget-config-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+    column-gap: 16px;
+    align-items: start;
+  }
+
+  &.is-wide .preview-column {
+    position: sticky;
+    top: 0;
+    margin-bottom: 0;
+  }
+
+  .config-section {
+    margin-bottom: 20px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  .config-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    // Fixed height: the refresh icon's line box would add 1px.
+    height: 20px;
+    margin-bottom: 8px;
+
+    .config-section-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--color-text-title);
+    }
+  }
+
+  // Card styling shared by every group. `> .el-card__body` adds a step so this
+  // beats `.card-form .item-card .el-card__body` (padding 10px 20px) in base.scss.
+  .item-card {
+    margin: 0;
+    border: 1px solid var(--color-border-default);
+    border-radius: 8px;
+    background: var(--color-bg-normal);
+    box-shadow: none;
+
+    ::v-deep > .el-card__body {
+      padding: 16px;
+    }
+  }
+
+  // The colour swatch row should be as tall as the other controls.
+  ::v-deep .color-picker-item .el-form-item__content {
+    height: 32px !important;
+  }
+
+  .icon-oper {
+    color: var(--color-text-light);
+    transition: 0.2s color ease;
+
+    &:hover {
+      color: var(--color-main-green);
+    }
+
+    .el-icon-refresh-right {
+      font-size: 15px;
+    }
+  }
+
+  // Preview card mirrors a dashboard widget card.
   .preview-card {
-    margin-bottom: 12px;
-    .preview-header {
+    border: 1px solid var(--color-border-default);
+    border-radius: 8px;
+    background: var(--color-bg-normal);
+    overflow: hidden;
+
+    .preview-card-header {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      h3 {
-        margin: 0;
-      }
-      .icon-oper {
-        color: var(--color-text-tips);
-        transition: 0.2s color ease;
-        &:hover {
-          color: var(--color-text-title);
-        }
-        .el-icon-refresh-right {
-          font-size: 16px;
-        }
-      }
+      height: 40px;
+      padding: 0 16px;
     }
+
+    .preview-card-title {
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--color-text-title);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     .preview-body {
       width: 100%;
       height: 260px;
       display: flex;
       align-items: center;
       justify-content: center;
+      // No padding so the Big Number sparkline can reach the card edges.
+      padding: 0;
+
       .preview-placeholder {
         color: var(--color-text-light);
+        font-size: 13px;
       }
+
       .preview-widget {
         width: 100%;
         height: 100%;
       }
     }
   }
-  .widget-options {
-    width: 100%;
-    .widget-section-header {
-      margin: 16px 0 8px 0;
-      h3 {
-        margin: 0;
-        font-size: 14px;
-      }
-    }
-    .item-card {
-      margin-bottom: 12px;
-    }
-  }
 
-  .el-card {
-    margin: 12px 0;
-  }
+  // Labels above the controls, full-width controls.
+  // Prefixed with `.widget-config-content` so these outrank the `.card-form
+  // .el-form .el-form-item*` rules in base.scss (label height/line-height 43px,
+  // item margin 0) instead of relying on style injection order.
+  ::v-deep .widget-config-content .widget-form {
+    min-width: 0;
 
-  .el-button--mini {
-    background-color: var(--color-bg-normal);
-    border-color: var(--color-border-default);
-    color: var(--color-text-default);
+    .el-form-item {
+      margin-bottom: 16px;
 
-    &:hover,
-    &:focus {
-      background-color: var(--color-bg-item);
-      border-color: var(--color-main-green);
-      color: var(--color-main-green);
-    }
-
-    &:active {
-      background-color: var(--color-bg-item);
-      border-color: var(--color-main-green);
-      color: var(--color-main-green);
-    }
-  }
-
-  .el-input-number {
-    .el-input-number__decrease,
-    .el-input-number__increase {
-      background-color: var(--color-bg-normal) !important;
-      border-color: var(--color-border-default) !important;
-      color: var(--color-text-default) !important;
-
-      &:hover {
-        background-color: var(--color-bg-item) !important;
-        color: var(--color-main-green) !important;
+      &:last-child {
+        margin-bottom: 0;
       }
     }
 
-    .el-input__inner {
-      background-color: var(--color-bg-normal);
-      border-color: var(--color-border-default);
+    // Paired fields sit in their own columns, where each item is a last child
+    .el-row:not(:last-child) .el-form-item {
+      margin-bottom: 16px;
+    }
+
+    .el-form-item .el-form-item__label {
+      display: block;
+      float: none;
+      width: auto;
+      height: auto;
+      padding: 0 0 6px;
+      margin: 0;
+      line-height: 1.4;
+      font-size: 13px;
+      font-weight: 500;
       color: var(--color-text-default);
+    }
+
+    .el-form-item .el-form-item__content {
+      width: 100%;
+      margin-left: 0;
+      line-height: normal;
+    }
+
+    .el-input,
+    .el-select,
+    .el-autocomplete {
+      width: 100%;
+    }
+  }
+
+  // Form items rendered by the type-specific config components.
+  ::v-deep .widget-config-section .item-card {
+    margin: 0;
+    border: 1px solid var(--color-border-default);
+    border-radius: 8px;
+    background: var(--color-bg-normal);
+    box-shadow: none;
+
+    > .el-card__body {
+      padding: 16px;
     }
   }
 
@@ -774,39 +873,14 @@ export default class WidgetConfig extends Vue {
     color: var(--color-text-default);
   }
 
-  .el-form-item__label {
-    color: var(--color-text-default) !important;
-  }
+  // Hint icon next to a form label (same pattern as the settings page).
+  .label-with-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
 
-  ::v-deep .el-button.color-button.el-button--mini {
-    height: 28px;
-    line-height: 26px;
-    padding: 0 8px;
-  }
-
-  .threshold-header {
-    font-weight: 600;
-    margin-top: 10px;
-    color: var(--color-text-title);
-  }
-
-  .threshold-editor {
-    .editor-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      .editor-title {
-        color: var(--color-text-default);
-      }
-    }
-    .editor-row {
-      .editor-row {
-        display: flex;
-        align-items: center;
-        &:not(:last-child) {
-          margin-bottom: 10px;
-        }
-      }
+    .icon-oper {
+      font-size: 13px;
     }
   }
 
@@ -829,7 +903,7 @@ export default class WidgetConfig extends Vue {
 .btn-delete {
   color: var(--color-main-green);
   &:hover {
-    color: var(--color-main-green-hover);
+    color: var(--color-minor-green);
   }
 }
 

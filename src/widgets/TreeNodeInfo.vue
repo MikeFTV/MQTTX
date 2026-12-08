@@ -30,17 +30,24 @@
     </div>
     <!-- Sub topics section -->
     <div v-if="node.subTopicCount > 0">
-      <div>{{ $t('connections.subTopics') }}</div>
+      <div>
+        {{ $t('connections.subTopics') }} ({{ node.subTopicCount }} ·
+        {{ $tc('viewer.levelCount', subTopicLevels, { count: subTopicLevels }) }})
+      </div>
       <div class="mt-2">
         <el-tag
-          v-for="(topic, index) in getSubTopics(node)"
+          v-for="child in visibleSubTopics"
           type="info"
-          :key="`${topic}-${index}`"
+          :key="child.id"
           size="small"
           class="mr-2 mb-2"
+          disable-transitions
         >
-          {{ topic }}
+          {{ child.label }}
         </el-tag>
+        <div v-if="hiddenSubTopicsCount > 0" class="more-sub-topics">
+          {{ $tc('viewer.moreSubTopics', hiddenSubTopicsCount, { count: hiddenSubTopicsCount }) }}
+        </div>
       </div>
     </div>
     <!-- Topic node with payload -->
@@ -48,7 +55,10 @@
       <div>{{ $t('connections.receivedTime') }}</div>
       <div class="node-info-item">{{ node.message.createAt }}</div>
       <div class="flex justify-between">
-        <span>Payload <el-tag v-if="node.message.retain" type="info" size="mini">Retained</el-tag></span>
+        <span
+          >Payload
+          <el-tag v-if="node.message.retain" type="info" size="mini">{{ $t('connections.retained') }}</el-tag></span
+        >
         <span>QoS: {{ node.message.qos }}</span>
       </div>
       <pre
@@ -66,11 +76,14 @@
 <script lang="ts">
 import { Component, Vue, Prop } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
-import { findSubTopics, findFullTopicPath, isPayloadEmpty } from '@/utils/topicTree'
+import { findFullTopicPath, isPayloadEmpty } from '@/utils/topicTree'
 import Prism from 'prismjs'
 import { jsonStringify, jsonParse } from '@/utils/jsonUtils'
 import { isXML, escapeXmlForHtml } from '@/utils/xmlUtils'
+import { escapeHtml } from '@/utils/highlightSearch'
 import MqttProperties from '@/components/MqttProperties.vue'
+
+const MAX_SUB_TOPICS = 100
 
 @Component({
   components: {
@@ -90,13 +103,13 @@ export default class TreeNodeInfo extends Vue {
   get latestMessage(): string {
     const payload = this.node.message?.payload || ''
     if (this.payloadFormat === 'json') {
-      return jsonStringify(jsonParse(payload.toString()), null, 2)
+      return escapeHtml(jsonStringify(jsonParse(payload.toString()), null, 2))
     }
     if (this.payloadFormat === 'xml') {
       // Escape HTML entities for XML content
       return escapeXmlForHtml(payload.toString())
     }
-    return payload.toString()
+    return escapeHtml(payload.toString())
   }
 
   get payloadFormat(): string {
@@ -117,7 +130,33 @@ export default class TreeNodeInfo extends Vue {
   }
 
   get fullTopicPath(): string {
-    return this.getFullTopicPath(this.node)
+    return findFullTopicPath(this.treeData, this.node.id) || this.node.label
+  }
+
+  get subTopics(): TopicTreeNode[] {
+    return this.node.children ?? []
+  }
+
+  get visibleSubTopics(): TopicTreeNode[] {
+    return this.subTopics.slice(0, MAX_SUB_TOPICS)
+  }
+
+  get hiddenSubTopicsCount(): number {
+    return Math.max(this.subTopics.length - MAX_SUB_TOPICS, 0)
+  }
+
+  get subTopicLevels(): number {
+    let levels = 0
+    const walk = (nodes: TopicTreeNode[], depth: number) => {
+      for (const child of nodes) {
+        if (depth > levels) levels = depth
+        if (child.children && child.children.length > 0) {
+          walk(child.children, depth + 1)
+        }
+      }
+    }
+    walk(this.subTopics, 1)
+    return levels
   }
 
   get connectionInfoItems() {
@@ -139,16 +178,6 @@ export default class TreeNodeInfo extends Vue {
     return fullHost
   }
 
-  private getSubTopics(node: TopicTreeNode): string[] {
-    return findSubTopics(node)
-  }
-
-  private getFullTopicPath(node: TopicTreeNode): string {
-    const fullPath = findFullTopicPath(this.treeData, node.id)
-    if (!fullPath) return node.label
-    return fullPath
-  }
-
   private checkPayloadEmpty(payload: string | Buffer | null | undefined): boolean {
     return isPayloadEmpty(payload)
   }
@@ -168,14 +197,6 @@ export default class TreeNodeInfo extends Vue {
 </script>
 
 <style lang="scss">
-body.light {
-  @import '@/assets/scss/theme/custom/prism-one-light.scss';
-}
-body.dark,
-body.night {
-  @import '@/assets/scss/theme/custom/prism-one-dark.scss';
-}
-
 .tree-node-info {
   .el-tag.el-tag--info {
     color: var(--color-text-default);
@@ -193,6 +214,9 @@ body.night {
     overflow: hidden;
     text-overflow: ellipsis;
     word-break: normal;
+  }
+  .more-sub-topics {
+    color: var(--color-text-light);
   }
   .no-payload-alert {
     padding: 6px 12px;

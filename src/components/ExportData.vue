@@ -48,7 +48,7 @@
       :visible.sync="progressVisible"
       append-to-body
     >
-      <el-progress :percentage="getProgressNumber(this.exportProgress)" color="#34c388"></el-progress>
+      <el-progress :percentage="getProgressNumber(this.exportProgress)" color="var(--color-main-green)"></el-progress>
     </el-dialog>
   </my-dialog>
 </template>
@@ -78,7 +78,7 @@ export default class ExportData extends Vue {
   @Prop({ default: false }) public visible!: boolean
 
   private showDialog: boolean = this.visible
-  private confirmLoading: boolean = false
+  private confirmLoading = false
   private progressVisible = false
   private exportProgress = 0
   private record: ExportForm = {
@@ -156,15 +156,12 @@ export default class ExportData extends Vue {
 </script>
 
 <style lang="scss">
+@import '~@/assets/scss/mixins.scss';
+
 .export-data {
   .el-dialog__body {
     padding-bottom: 0px;
-    .el-tooltip.icon-tip {
-      position: absolute;
-      right: 195px;
-      font-size: 16px;
-      color: var(--color-text-tips);
-    }
+    @include dialog-icon-tip;
     .swtich-item {
       .el-form-item__content {
         text-align: right;

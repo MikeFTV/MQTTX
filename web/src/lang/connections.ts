@@ -1,4 +1,20 @@
 export default {
+  topicFilter: {
+    zh: '主题筛选',
+    en: 'Topic filter',
+    tr: 'Konu filtresi',
+    ja: 'トピックフィルター',
+    hu: 'Témaszűrő',
+    ko: '토픽 필터',
+  },
+  clearTopicFilter: {
+    zh: '清除主题筛选',
+    en: 'Clear topic filter',
+    tr: 'Konu filtresini temizle',
+    ja: 'トピックフィルターを解除',
+    hu: 'Témaszűrő törlése',
+    ko: '토픽 필터 지우기',
+  },
   connections: {
     zh: '连接',
     en: 'Connections',
@@ -8,6 +24,51 @@ export default {
     zh: '新建连接',
     en: 'New Connection',
     ja: '新規接続',
+  },
+  emptyTitle: {
+    zh: '开始使用 MQTTX',
+    en: 'Get started with MQTTX',
+    ja: 'MQTTX を始めましょう',
+  },
+  emptyDesc: {
+    zh: '选择一种方式创建连接。',
+    en: 'Choose how to create your first connection.',
+    ja: '最初の接続の作成方法を選択してください。',
+  },
+  emptyNewDesc: {
+    zh: '自定义 Broker 配置',
+    en: 'Configure your own broker',
+    ja: 'ブローカーを自分で設定',
+  },
+  emptyPublicTitle: {
+    zh: '连接公共 Broker',
+    en: 'Try public broker',
+    ja: 'パブリックブローカーを試す',
+  },
+  emptyImportDesc: {
+    zh: 'JSON、YAML、CSV 等',
+    en: 'JSON, YAML, CSV, and more',
+    ja: 'JSON、YAML、CSV など',
+  },
+  emptyBroker: {
+    zh: '需要生产级 MQTT 平台？试试 {emqx} 或 {cloud}',
+    en: 'Need a production-grade MQTT platform? Try {emqx} or {cloud}',
+    ja: '本番環境向けの MQTT プラットフォームが必要ですか？{emqx} または {cloud} をお試しください',
+  },
+  emqxEnterprise: {
+    zh: 'EMQX 企业版',
+    en: 'EMQX Enterprise',
+    ja: 'EMQX Enterprise',
+  },
+  hideConnections: {
+    zh: '隐藏连接列表',
+    en: 'Hide Connections',
+    ja: '接続リストを非表示',
+  },
+  showConnections: {
+    zh: '显示连接列表',
+    en: 'Show Connections',
+    ja: '接続リストを表示',
   },
   search: {
     zh: '搜索',
@@ -33,6 +94,11 @@ export default {
     zh: '客户端未连接',
     en: 'Client not connected',
     ja: 'クライアント未接続',
+  },
+  persistentSessionUnsubscribe: {
+    zh: '持久会话下 Broker 仍保留该订阅，请连接后再取消订阅',
+    en: 'The broker keeps this subscription in a persistent session. Connect to unsubscribe',
+    ja: '永続セッションではブローカーがこのサブスクリプションを保持します。接続してから購読を解除してください',
   },
   disconnect: {
     zh: '断开连接',

@@ -1,6 +1,7 @@
 @import './variable.scss';
 @import './mixins.scss';
 @import './atom.scss';
+@import './agent.scss';
 
 html,
 body,
@@ -13,6 +14,13 @@ body,
 }
 
 body {
+  /* Shared action fills keep white labels legible in every theme. */
+  --color-action-green: #00875f;
+  --color-action-green-hover: #087f5b;
+  --color-action-foreground: #fff;
+  --color-bg-btn-gradient: linear-gradient(90deg, var(--color-action-green) 0%, var(--color-action-green-hover) 100%);
+  --color-leftbar-active: var(--color-main-green);
+
   font-family: $font-family;
   font-size: $font-size--body;
   font-weight: 400;
@@ -138,7 +146,42 @@ textarea {
   -webkit-app-region: drag;
 }
 
-#notify-copilot-button {
+/* 59 titlebar + 57 tabs + 12 bottom gap + 2 card borders */
+:root {
+  --view-content-height: calc(100vh - 130px);
+}
+
+/* The row under the Viewer tabs: one flex row of the same height in every tab */
+.viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+}
+
+body.light {
+  @import './theme/custom/prism-one-light.scss';
+}
+body.dark,
+body.night {
+  @import './theme/custom/prism-one-dark.scss';
+}
+
+.visualize-tree-dialog {
+  .el-dialog__body {
+    padding: 0px;
+  }
+  .tooltip-topic-value {
+    color: var(--color-text-light);
+  }
+  .visualize-tree-about {
+    color: var(--color-text-default);
+    margin-left: 12px;
+    cursor: pointer;
+  }
+}
+
+#notify-agent-button {
   margin: 12px 0 4px 0;
   height: 32px;
   line-height: 32px;
@@ -149,4 +192,30 @@ textarea {
   border-radius: 8px;
   padding: 0 24px;
   cursor: pointer;
+}
+
+/* Shared ⋯ trigger; a site adds only its reveal rule. */
+.row-action-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  flex: none;
+  color: var(--color-text-light);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1;
+  cursor: pointer;
+  transition: opacity 0.15s ease, color 0.15s ease;
+
+  &:hover,
+  &.menu-open {
+    color: var(--color-text-title);
+  }
 }

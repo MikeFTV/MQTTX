@@ -9,8 +9,8 @@ interface WindowOptions {
   path: string
 }
 
-const newWindow = (id: string, options: WindowOptions) => {
-  let winPos = BrowserWindow.getFocusedWindow()
+const newWindow = (id: string, options: WindowOptions): void => {
+  const winPos = BrowserWindow.getFocusedWindow()
   let [x, y] = [0, 0]
   if (winPos) {
     const [currentWindowX, currentWindowY] = winPos.getPosition()
@@ -27,10 +27,11 @@ const newWindow = (id: string, options: WindowOptions) => {
       webSecurity: false,
       nodeIntegration: true,
       contextIsolation: false,
+      backgroundThrottling: false,
     },
     titleBarStyle: options.isMac ? 'hidden' : 'default',
     backgroundColor: options.theme === 'dark' ? '#232323' : '#ffffff',
-    icon: `${options.static}/app.ico`,
+    icon: `${options.static}/icons/${process.platform === 'win32' ? 'app.ico' : '512x512.png'}`,
   })
   // Load page
   if (process.env.WEBPACK_DEV_SERVER_URL) {
@@ -42,7 +43,7 @@ const newWindow = (id: string, options: WindowOptions) => {
   } else {
     createProtocol('app')
     // Load the index.html when not in development
-    createWindow.loadURL(`app://./index.html/#${options.path}/${id}`)
+    createWindow.loadURL(`app://./index.html#${options.path}/${id}`)
   }
   // 添加 @electron/remote 初始化
   enable(createWindow.webContents)

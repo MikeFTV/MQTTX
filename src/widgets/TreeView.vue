@@ -1,6 +1,6 @@
 <template>
   <div class="tree-view">
-    <div class="tree-view-header mb-3">
+    <div class="tree-view-header viewer-toolbar">
       <el-input :placeholder="$t('viewer.filterDesc')" size="small" v-model="filterText" clearable class="mr-3" />
       <div class="tree-view-header-actions">
         <el-tooltip
@@ -53,8 +53,9 @@
     >
       <template #default="{ node, data }">
         <span class="custom-tree-node">
-          <span class="tree-node-info">
+          <span class="tree-node-row">
             <el-tooltip
+              v-if="isTextOverflow(data, node)"
               :content="
                 data.connectionInfo && data.connectionInfo.name
                   ? `${data.connectionInfo.name}@${node.label}`
@@ -62,14 +63,17 @@
               "
               placement="top"
               :effect="currentTheme !== 'light' ? 'light' : 'dark'"
-              :disabled="!isTextOverflow(data, node)"
               :open-delay="500"
             >
-              <span class="tree-node-label" :ref="`treeLabel_${data.id}`">
+              <span class="tree-node-label">
                 <span v-if="data.connectionInfo && data.connectionInfo.name">{{ data.connectionInfo.name }}@</span
                 >{{ node.label }}
               </span>
             </el-tooltip>
+            <span v-else class="tree-node-label">
+              <span v-if="data.connectionInfo && data.connectionInfo.name">{{ data.connectionInfo.name }}@</span
+              >{{ node.label }}
+            </span>
             <el-tag v-if="data.message && !checkPayloadEmpty(data.message.payload)" size="mini" class="value-tag ml-2">
               {{ data.message.payload }}
             </el-tag>
@@ -134,14 +138,33 @@
 import { Component, Vue, Watch, Prop } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
 import { Tree } from 'element-ui'
+import { ComponentOptions, CreateElement, VNode, VueConstructor } from 'vue'
 import { getAllIDs, isPayloadEmpty } from '@/utils/topicTree'
+import { escapeHtml } from '@/utils/highlightSearch'
 import MyDialog from '@/components/MyDialog.vue'
 import TreeVisual from '@/components/charts/TreeVisual.vue'
+
+const MAX_EXPAND_ALL_NODES = 1000
+
+// el-tree's per-node collapse animation forces a layout per node; bulk toggles took tens of seconds.
+const ElTreeNode = (Tree as unknown as ComponentOptions<Vue>).components!.ElTreeNode as unknown as VueConstructor
+const ElTreeNodeWithoutAnimation = Vue.extend({
+  extends: ElTreeNode,
+  name: 'ElTreeNode',
+  components: {
+    ElCollapseTransition: {
+      functional: true,
+      render: (h: CreateElement, { children }: { children: VNode[] }) => children,
+    },
+  },
+})
+const ElTree = Vue.extend({ extends: Tree, components: { ElTreeNode: ElTreeNodeWithoutAnimation } })
 
 @Component({
   components: {
     MyDialog,
     TreeVisual,
+    ElTree,
   },
 })
 export default class TreeView extends Vue {
@@ -153,7 +176,7 @@ export default class TreeView extends Vue {
   private filterText = ''
   private visualizeTreeDialogVisible = false
   private selectedTreeRoot: string | null = null
-  private defaultExpandLevel: number = 4
+  private defaultExpandLevel = 4
 
   get selectedTreeData(): EChartsTreeNode | null {
     if (!this.selectedTreeRoot) {
@@ -172,7 +195,7 @@ export default class TreeView extends Vue {
 
   private tooltipFormatter(params: Record<string, any>): string {
     if (!params.data) {
-      return `<div>Label: ${params.name}</div>`
+      return `<div>Label: ${escapeHtml(String(params.name))}</div>`
     }
 
     const { data, treeAncestors } = params
@@ -180,12 +203,14 @@ export default class TreeView extends Vue {
 
     if (treeAncestors) {
       tooltipParts.push(
-        `<div>Full Topic: <span class="tooltip-topic-value">${this.transformTreeAncestors(treeAncestors)}</span></div>`,
+        `<div>Full Topic: <span class="tooltip-topic-value">${escapeHtml(
+          this.transformTreeAncestors(treeAncestors),
+        )}</span></div>`,
       )
     }
 
     tooltipParts.push(
-      `<div>Label: <span class="tooltip-topic-value">${data.label}</span></div>`,
+      `<div>Label: <span class="tooltip-topic-value">${escapeHtml(String(data.label))}</span></div>`,
       `<div>Messages: <span class="tooltip-topic-value">${data.messageCount}</span></div>`,
       `<div>Sub-topics: <span class="tooltip-topic-value">${data.subTopicCount}</span></div>`,
     )
@@ -195,7 +220,7 @@ export default class TreeView extends Vue {
       const payload = data.message.payload
       const truncatedPayload = payload.length > maxLength ? `${payload.slice(0, maxLength)}...` : payload
       tooltipParts.push(
-        `<div>Last payload: <span class="tooltip-topic-value">${truncatedPayload}</span></div>`,
+        `<div>Last payload: <span class="tooltip-topic-value">${escapeHtml(truncatedPayload)}</span></div>`,
         `<div>Received Time: <span class="tooltip-topic-value">${data.message.createAt}</span></div>`,
       )
     }
@@ -214,7 +239,7 @@ export default class TreeView extends Vue {
     })
   }
 
-  @Watch('data', { deep: true })
+  @Watch('data')
   private onDataChange() {
     this.$nextTick(() => {
       // Keep the filter text when data changes
@@ -222,6 +247,15 @@ export default class TreeView extends Vue {
         this.treeRef.filter(this.filterText)
       }
     })
+  }
+
+  // el-tree does not watch children of unrendered nodes; its typings omit updateChildren.
+  public syncChildren(parentId: string) {
+    const node = this.treeRef.getNode(parentId) as unknown as { updateChildren(): void } | null
+    node?.updateChildren()
+    if (this.filterText) {
+      this.treeRef.filter(this.filterText)
+    }
   }
 
   private defaultProps = {
@@ -245,21 +279,29 @@ export default class TreeView extends Vue {
   }
 
   private handleNodeCollapse(data: TopicTreeNode) {
-    this.removeExpandedKeysRecursively(data)
-  }
-
-  private removeExpandedKeysRecursively(node: TopicTreeNode) {
-    const index = this.expandedKeys.indexOf(node.id)
-    if (index > -1) {
-      this.expandedKeys.splice(index, 1)
-    }
-    if (node.children && node.children.length > 0) {
-      node.children.forEach((child) => this.removeExpandedKeysRecursively(child))
-    }
+    const collapsed = new Set(getAllIDs([data]))
+    this.expandedKeys = this.expandedKeys.filter((id) => !collapsed.has(id))
   }
 
   private expandAll() {
-    this.expandedKeys = getAllIDs(this.data)
+    const ids = getAllIDs(this.data)
+    if (ids.length <= MAX_EXPAND_ALL_NODES) {
+      this.expandedKeys = ids
+      return
+    }
+    this.$confirm(
+      this.$tc('viewer.expandAllLargeTreeConfirm', ids.length, { count: ids.length }),
+      this.$tc('common.warning'),
+      {
+        confirmButtonText: this.$tc('common.confirm'),
+        cancelButtonText: this.$tc('common.cancel'),
+        type: 'warning',
+      },
+    )
+      .then(() => {
+        this.expandedKeys = ids
+      })
+      .catch(() => undefined)
   }
 
   private collapseAll() {
@@ -338,28 +380,12 @@ export default class TreeView extends Vue {
   private handleExpandLevelChange(val: number) {
     localStorage.setItem('tree-view-expand-level', val.toString())
   }
-
-  private mounted() {
-    // Keep the filter text when data changes
-    this.$nextTick(() => {
-      if (this.filterText) {
-        this.treeRef.filter(this.filterText)
-      }
-    })
-  }
 }
 </script>
 
 <style lang="scss">
-@import '@/assets/scss/mixins.scss';
-
-@include el-dropdown-menu-common;
-
 .tree-view {
   .tree-view-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     .tree-view-header-actions {
       display: flex;
       align-items: center;
@@ -420,7 +446,7 @@ export default class TreeView extends Vue {
       flex-shrink: 0;
       margin-left: 8px;
     }
-    .tree-node-info {
+    .tree-node-row {
       display: flex;
       align-items: center;
       min-width: 0;
@@ -450,20 +476,6 @@ export default class TreeView extends Vue {
   }
   .el-tree__empty-text {
     color: var(--color-text-light);
-  }
-}
-
-.visualize-tree-dialog {
-  .el-dialog__body {
-    padding: 0px;
-  }
-  .tooltip-topic-value {
-    color: var(--color-text-light);
-  }
-  .visualize-tree-about {
-    color: var(--color-text-default);
-    margin-left: 12px;
-    cursor: pointer;
   }
 }
 </style>

@@ -13,6 +13,7 @@ import { TitleComponent, TooltipComponent, GridComponent } from 'echarts/compone
 import { GaugeChart as EChartsGaugeChart } from 'echarts/charts'
 import { UniversalTransition } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
+import { attachChartResize, getChartThemeColors } from '@/utils/chartTheme'
 
 echarts.use([TitleComponent, TooltipComponent, GridComponent, EChartsGaugeChart, CanvasRenderer, UniversalTransition])
 
@@ -20,25 +21,30 @@ echarts.use([TitleComponent, TooltipComponent, GridComponent, EChartsGaugeChart,
 export default class GaugeChart extends Vue {
   @Prop({ required: true }) public id!: string
   @Prop({ default: () => ({ value: null }) }) public data!: GaugeData
-  @Prop({ default: 'Temperature' }) public title!: string
   @Prop({ default: '°C' }) public unit!: string
   @Prop({ default: '#00B572' }) public color!: string
   @Prop({ default: undefined }) public min!: number | undefined
   @Prop({ default: undefined }) public max!: number | undefined
   @Prop({ default: 1 }) public decimals!: number
-  @Prop({ default: '' }) public valueField!: string
 
   // Add thresholds
   @Prop({ default: 'Absolute' }) public thresholdsType!: 'Absolute' | 'Percentage'
   @Prop({ default: () => [] }) public thresholds!: Threshold[]
 
-  private myChart: echarts.ECharts | null = null
-  private resizeObserver: ResizeObserver | null = null
-  private resizeTimeout: number | null = null
+  // Leave undefined so vue-class-component excludes the mutable instance from reactive data.
+  private myChart?: echarts.ECharts | null
+  private detachResize: (() => void) | null = null
 
   // Dynamic min/max tracking
   private dynamicMin: number | null = null
   private dynamicMax: number | null = null
+
+  // Shrunk to the ring's inner opening so the value stays off the band.
+  private readonly minValueFontPx = 24
+  private readonly maxValueFontPx = 44
+  private readonly minReadableFontPx = 20
+  private readonly unitFontRatio = 0.45
+  private readonly charWidthRatio = 0.56
 
   @Getter('currentTheme') private theme!: Theme
 
@@ -65,12 +71,7 @@ export default class GaugeChart extends Vue {
       this.$nextTick(() => this.initChart())
     } else if (!newVal && this.myChart) {
       this.resetDynamicMinMax()
-      this.myChart.dispose()
-      this.myChart = null
-      if (this.resizeObserver) {
-        this.resizeObserver.disconnect()
-        this.resizeObserver = null
-      }
+      this.cleanup()
     }
   }
 
@@ -142,7 +143,7 @@ export default class GaugeChart extends Vue {
   // Add computed for outerColors
   private get outerColors(): Array<[number, string]> {
     if (this.thresholds.length === 0) {
-      return [[1, this.theme === 'light' ? '#ddd' : '#555']]
+      return [[1, getChartThemeColors().splitLine]]
     }
     const range = this.effectiveMax - this.effectiveMin
     const sortedThresholds = [...this.thresholds]
@@ -170,8 +171,7 @@ export default class GaugeChart extends Vue {
   }
 
   private getChartOption(): echarts.EChartsCoreOption {
-    const isLightTheme = this.theme === 'light'
-    const textColor = isLightTheme ? '#424242' : '#e8eaed'
+    const colors = getChartThemeColors()
 
     // Get container size
     const container = document.getElementById(this.id) as HTMLElement
@@ -179,15 +179,21 @@ export default class GaugeChart extends Vue {
     const height = container?.clientHeight || 200
     const size = Math.min(width, height)
 
-    // Compute responsive font sizes
-    const titleFontSize = Math.max(10, Math.min(16, size / 20))
-    const detailFontSize = Math.max(14, Math.min(32, size / 8))
-    const detailOffset = size > 200 ? '10%' : '15%'
-    const titleOffset = size > 200 ? '-30%' : '-25%'
+    // Same rule as the value, shrunk further to fit the ring; unit at 0.45x.
+    const valueText = this.data.value === null ? '0' : this.data.value.toFixed(this.decimals)
+    const unitChars = this.unit ? this.unit.length * this.unitFontRatio : 0
+    const weight = Math.max(valueText.length + unitChars, 1)
+    const boxFontPx = Math.min(this.maxValueFontPx, Math.max(this.minValueFontPx, Math.min(height * 0.2, width * 0.16)))
 
-    // Make the axis and progress bar thicker
-    const axisWidth = Math.max(16, size / 12) // was 24, scales with size
-    const progressWidth = Math.max(16, size / 12) // was 24
+    // Band inward from the ring, so the free opening shrinks by twice the band.
+    const bandWidth = Math.max(16, size / 12)
+    const innerDiameter = 2 * (0.375 * size - bandWidth)
+
+    const detailFontSize = Math.round(
+      Math.max(this.minReadableFontPx, Math.min(boxFontPx, (innerDiameter * 0.78) / weight / this.charWidthRatio)),
+    )
+    const unitFontSize = Math.round(detailFontSize * this.unitFontRatio)
+    const detailOffset = size > 200 ? '10%' : '15%'
 
     return {
       backgroundColor: 'transparent',
@@ -229,25 +235,21 @@ export default class GaugeChart extends Vue {
           itemStyle: {
             // Use displayColor
             color: this.displayColor,
-            shadowColor: `${this.displayColor}40`,
-            shadowBlur: 8,
           },
           progress: {
             show: true,
-            width: progressWidth,
-            roundCap: false,
+            width: bandWidth,
+            roundCap: true,
             itemStyle: {
               // Use displayColor
               color: this.displayColor,
-              shadowColor: `${this.displayColor}40`,
-              shadowBlur: 4,
             },
           },
           pointer: { show: false },
           axisLine: {
             lineStyle: {
-              width: axisWidth,
-              color: [[1, isLightTheme ? '#e8e8e8' : '#3a3a3a']],
+              width: bandWidth,
+              color: [[1, colors.splitLine]],
               cap: 'round',
             },
           },
@@ -255,13 +257,10 @@ export default class GaugeChart extends Vue {
           splitLine: { show: false },
           axisLabel: { show: false },
           anchor: { show: false },
+          // The card header already shows the widget title, so the ring no
+          // longer repeats it (same as the Big Number card).
           title: {
-            show: true,
-            offsetCenter: [0, titleOffset],
-            fontSize: titleFontSize,
-            fontWeight: '500',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            color: isLightTheme ? '#666666' : '#a0a0a0',
+            show: false,
           },
           detail: {
             valueAnimation: true,
@@ -271,23 +270,17 @@ export default class GaugeChart extends Vue {
             offsetCenter: [0, detailOffset],
             fontSize: detailFontSize,
             fontWeight: '600',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            formatter: (value: number) => {
-              const mainValue = `${value.toFixed(this.decimals)}${this.unit}`
-              if (this.valueField && this.valueField.trim() !== '') {
-                return `${mainValue}\n{valueField|${this.valueField}}`
-              }
-              return mainValue
-            },
-            color: textColor,
+            formatter: (value: number) =>
+              this.unit ? `${value.toFixed(this.decimals)}{unit|${this.unit}}` : value.toFixed(this.decimals),
+            color: colors.title,
             backgroundColor: 'transparent',
             padding: [4, 8],
             rich: {
-              valueField: {
-                fontSize: Math.max(10, Math.min(16, size / 18)),
+              unit: {
+                fontSize: unitFontSize,
                 fontWeight: '400',
-                color: isLightTheme ? '#888' : '#aaa',
-                lineHeight: 18,
+                color: colors.subText,
+                padding: [0, 0, 0, 4],
               },
             },
           },
@@ -317,8 +310,10 @@ export default class GaugeChart extends Vue {
   private initChart(): void {
     const chartDom = document.getElementById(this.id) as HTMLElement
     if (chartDom) {
-      this.myChart = echarts.init(chartDom, this.theme !== 'light' ? 'dark' : null)
-      this.setupResizeObserver() // Moved here
+      this.myChart = echarts.init(chartDom)
+      // A theme change re-inits the chart, so replace the old observer.
+      this.detachResize?.()
+      this.detachResize = attachChartResize(chartDom, this.handleResize)
       this.updateChart()
     }
   }
@@ -329,47 +324,23 @@ export default class GaugeChart extends Vue {
     }
   }
 
-  private setupResizeObserver(): void {
-    const container = document.getElementById(this.id) as HTMLElement
-    if (!container || !window.ResizeObserver) return
-
-    this.resizeObserver = new ResizeObserver(() => {
-      if (this.resizeTimeout) {
-        clearTimeout(this.resizeTimeout)
-      }
-      this.resizeTimeout = window.setTimeout(() => {
-        if (this.myChart) {
-          this.myChart.resize()
-          this.updateChart()
-        }
-      }, 100)
-    })
-
-    this.resizeObserver.observe(container)
+  // The value font is derived from the container box, so redraw, not just resize.
+  private handleResize(): void {
+    if (this.myChart) {
+      this.myChart.resize()
+      this.updateChart()
+    }
   }
 
   private cleanup(): void {
-    if (this.resizeTimeout) {
-      clearTimeout(this.resizeTimeout)
-      this.resizeTimeout = null
-    }
-
-    if (this.resizeObserver) {
-      this.resizeObserver.disconnect()
-      this.resizeObserver = null
+    if (this.detachResize) {
+      this.detachResize()
+      this.detachResize = null
     }
 
     if (this.myChart) {
       this.myChart.dispose()
       this.myChart = null
-    }
-  }
-
-  public updateValue(value: number): void {
-    if (this.myChart && value >= this.effectiveMin && value <= this.effectiveMax && this.data.value !== null) {
-      this.myChart.setOption({
-        series: [{ data: [{ value }] }],
-      })
     }
   }
 }
@@ -393,8 +364,8 @@ export default class GaugeChart extends Vue {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #999;
-  font-size: 16px;
+  color: var(--color-text-light);
+  font-size: 13px;
 }
 
 /* Responsive behavior - let CSS handle the sizing */

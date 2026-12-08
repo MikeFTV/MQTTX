@@ -15,7 +15,10 @@ const getters = {
   currentScript: (state: State) => state.app.currentScript,
   multiTopics: (state: State) => state.app.multiTopics,
   jsonHighlight: (state: State) => state.app.jsonHighlight,
-  enableCopilot: (state: State) => state.app.enableCopilot,
+  enableAgent: (state: State) => state.app.enableAgent,
+  agentPermissionMode: (state: State) => state.app.agentPermissionMode,
+  agentMaxSteps: (state: State) => state.app.agentMaxSteps,
+  agentReasoning: (state: State) => state.app.agentReasoning,
   openAIAPIHost: (state: State) => state.app.openAIAPIHost,
   openAIAPIKey: (state: State) => state.app.openAIAPIKey,
   model: (state: State) => state.app.model,
@@ -25,7 +28,13 @@ const getters = {
   connectDatabaseFailMessage: (state: State) => state.app.connectDatabaseFailMessage,
   ignoreQoS0Message: (state: State) => state.app.ignoreQoS0Message,
   topicWhitespaceDetection: (state: State) => state.app.topicWhitespaceDetection,
+  decompressGzip: (state: State) => state.app.decompressGzip,
   maxPayloadDisplaySize: (state: State) => state.app.maxPayloadDisplaySize,
+  enableHardwareAcceleration: (state: State) => state.app.enableHardwareAcceleration,
+  batchPublishEnabled: (state: State): boolean => state.app.batchPublishEnabled,
+  batchStorageMode: (state: State): App['batchStorageMode'] => state.app.batchStorageMode,
+  batchMaxItems: (state: State): number => state.app.batchMaxItems,
+  batchMaxBytes: (state: State): number => state.app.batchMaxBytes,
 }
 
 export default getters

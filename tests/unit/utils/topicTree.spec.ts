@@ -2,7 +2,6 @@ import { expect } from 'chai'
 import {
   updateTopicTreeNode,
   updateSubTopicCounts,
-  findSubTopics,
   findFullTopicPath,
   getAllIDs,
   isPayloadEmpty,
@@ -59,17 +58,16 @@ describe('Topic Tree Functions', () => {
 
     const result = updateTopicTreeNode(currentTree, { packet, connectionInfo })
 
-    expect(result.updatedTree).to.have.lengthOf(1)
+    expect(currentTree).to.have.lengthOf(1)
     expect(result.updatedNodes).to.have.lengthOf(4) // Host + sensors + temperature + living-room
 
-    const updatedTree = result.updatedTree
     const updatedNodes = result.updatedNodes
 
     // Check tree structure
-    expect(updatedTree[0].id).to.equal('test-connection-id')
-    expect(updatedTree[0].children?.[0].id).to.equal('test-connection-id_0')
-    expect(updatedTree[0].children?.[0].children?.[0].id).to.equal('test-connection-id_0_0')
-    expect(updatedTree[0].children?.[0].children?.[0].children?.[0].id).to.equal('test-connection-id_0_0_0')
+    expect(currentTree[0].id).to.equal('test-connection-id')
+    expect(currentTree[0].children?.[0].id).to.equal('test-connection-id_0')
+    expect(currentTree[0].children?.[0].children?.[0].id).to.equal('test-connection-id_0_0')
+    expect(currentTree[0].children?.[0].children?.[0].children?.[0].id).to.equal('test-connection-id_0_0_0')
 
     // Check updated nodes without assuming order
     const expectedNodes = [
@@ -164,11 +162,10 @@ describe('Topic Tree Functions', () => {
       },
     ]
 
-    let currentTree = initialTree
+    const currentTree = initialTree
 
     testCases.forEach((testCase) => {
       const result = updateTopicTreeNode(currentTree, { packet: testCase.packet, connectionInfo })
-      currentTree = result.updatedTree
 
       expect(result.updatedNodes.length, `${testCase.description}: Incorrect number of updated nodes`).to.equal(
         testCase.expectedUpdatedNodesCount,
@@ -270,23 +267,6 @@ describe('Topic Tree Functions', () => {
     expect(result).to.equal(4) // root + 2 children + 1 grandchild
     expect(node.subTopicCount).to.equal(3) // 2 children + 1 grandchild
     expect(node.children![1].subTopicCount).to.equal(1) // 1 grandchild
-  })
-
-  it('should find subtopics correctly', () => {
-    const node: TopicTreeNode = {
-      id: 'root',
-      label: 'root',
-      message: undefined,
-      messageCount: 0,
-      subTopicCount: 0,
-      children: [
-        { id: 'child1', label: 'child1', message: undefined, messageCount: 0, subTopicCount: 0, children: [] },
-        { id: 'child2', label: 'child2', message: undefined, messageCount: 0, subTopicCount: 0, children: [] },
-      ],
-    }
-
-    const subTopics = findSubTopics(node)
-    expect(subTopics).to.deep.equal(['child1', 'child2'])
   })
 
   it('should find full topic path', () => {
@@ -476,5 +456,222 @@ describe('Topic Tree Functions', () => {
     const grandchild = flattened.find((n) => n.id === 'grandchild')
     expect(grandchild?.parentId).to.equal('child2')
     expect(grandchild?.children).to.be.empty
+  })
+})
+
+function makePublishPacket(topic: string): IPublishPacket {
+  return {
+    cmd: 'publish',
+    topic,
+    payload: Buffer.from('payload'),
+    qos: 1,
+    dup: false,
+    retain: false,
+  }
+}
+
+function cloneTopicTree<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+function assertSubTopicCountsMatch(actual: TopicTreeNode, expected: TopicTreeNode, path: string): void {
+  expect(actual.subTopicCount, `subTopicCount mismatch at ${path}`).to.equal(expected.subTopicCount)
+  const actualChildren = actual.children ?? []
+  const expectedChildren = expected.children ?? []
+  expect(actualChildren.length, `children length mismatch at ${path}`).to.equal(expectedChildren.length)
+  actualChildren.forEach((child, index) => {
+    assertSubTopicCountsMatch(child, expectedChildren[index], `${path}/${child.label}`)
+  })
+}
+
+// Deterministic topic set with mixed depths, shared prefixes and repeats.
+function generateLargeTopicSet(count: number): string[] {
+  const groups = ['plant', 'floor', 'cell', 'unit', 'line']
+  const leaves = ['temp', 'pressure', 'flow', 'vibration', 'status']
+  const topics: string[] = []
+  for (let i = 0; i < count; i++) {
+    const depth = (i % 4) + 1
+    const levels: string[] = []
+    for (let level = 0; level < depth; level++) {
+      if (level === depth - 1) {
+        levels.push(`${leaves[(i + level) % leaves.length]}_${i % 9}`)
+      } else {
+        levels.push(`${groups[(i + level) % groups.length]}_${level}`)
+      }
+    }
+    const topic = levels.join('/')
+    topics.push(topic)
+    // Repeated topics exercise the existing-node path.
+    if (i % 6 === 0) topics.push(topic)
+    // Shorter prefixes exercise branch creation right after their child.
+    if (i % 10 === 0 && levels.length > 1) topics.push(levels.slice(0, -1).join('/'))
+  }
+  return topics
+}
+
+describe('Topic Tree In-Place Updates', () => {
+  it('mutates the input array in place', () => {
+    const tree: TopicTreeNode[] = []
+
+    updateTopicTreeNode(tree, { packet: makePublishPacket('a/b'), connectionInfo })
+    expect(tree).to.have.lengthOf(1)
+    expect(tree[0].id).to.equal('test-connection-id')
+    expect(tree[0].children![0].label).to.equal('a')
+    expect(tree[0].children![0].children![0].label).to.equal('b')
+
+    updateTopicTreeNode(tree, { packet: makePublishPacket('a/c'), connectionInfo })
+    expect(tree).to.have.lengthOf(1)
+    expect(tree[0].children![0].children![1].label).to.equal('c')
+  })
+
+  it('keeps updatedNodes order, ids, payload and parentId unchanged', () => {
+    const tree: TopicTreeNode[] = []
+    const result = updateTopicTreeNode(tree, {
+      packet: makePublishPacket('sensors/temperature/living-room'),
+      connectionInfo,
+    })
+
+    expect(result.updatedNodes.map((node) => node.id)).to.deep.equal([
+      'test-connection-id_0',
+      'test-connection-id_0_0',
+      'test-connection-id_0_0_0',
+      'test-connection-id',
+    ])
+    expect(result.updatedNodes.map((node) => node.parentId)).to.deep.equal([
+      'test-connection-id',
+      'test-connection-id_0',
+      'test-connection-id_0_0',
+      undefined,
+    ])
+    expect(result.updatedNodes[2].message?.payload).to.equal('payload')
+    expect(result.updatedNodes[3].messageCount).to.equal(1)
+  })
+
+  it('reports newNodeParentId only when new nodes attach below an existing node', () => {
+    const tree: TopicTreeNode[] = []
+
+    const first = updateTopicTreeNode(tree, { packet: makePublishPacket('a/b/c'), connectionInfo })
+    expect(first.newNodeParentId).to.be.undefined
+
+    const repeated = updateTopicTreeNode(tree, { packet: makePublishPacket('a/b/c'), connectionInfo })
+    expect(repeated.newNodeParentId).to.be.undefined
+
+    const newLeaf = updateTopicTreeNode(tree, { packet: makePublishPacket('a/b/d'), connectionInfo })
+    const bNode = tree[0].children?.find((node) => node.label === 'a')?.children?.find((node) => node.label === 'b')
+    expect(bNode).to.exist
+    expect(newLeaf.newNodeParentId).to.equal(bNode!.id)
+
+    const newBranch = updateTopicTreeNode(tree, { packet: makePublishPacket('x/y'), connectionInfo })
+    expect(newBranch.newNodeParentId).to.equal(tree[0].id)
+  })
+
+  it('keeps incremental subTopicCount equal to a full recompute for a large mixed topic set', () => {
+    const tree: TopicTreeNode[] = []
+    const topics = generateLargeTopicSet(300)
+    expect(topics.length).to.be.greaterThan(300)
+
+    topics.forEach((topic) => {
+      updateTopicTreeNode(tree, { packet: makePublishPacket(topic), connectionInfo })
+
+      const expectedTree = cloneTopicTree(tree)
+      const expectedHost = expectedTree.find((node) => node.id === connectionInfo.id)
+      expect(expectedHost, `host node missing for ${topic}`).to.exist
+      updateSubTopicCounts(expectedHost!)
+
+      const actualHost = tree.find((node) => node.id === connectionInfo.id)
+      expect(actualHost, `host node missing for ${topic}`).to.exist
+      assertSubTopicCountsMatch(actualHost!, expectedHost!, 'host')
+    })
+  })
+
+  it('finds full topic paths with the same output as before', () => {
+    const treeData: TopicTreeNode[] = [
+      {
+        id: 'conn1',
+        label: 'conn1',
+        messageCount: 0,
+        subTopicCount: 0,
+        connectionInfo: {} as ConnectionModel,
+        children: [
+          {
+            id: 'conn1_0',
+            label: 'sensors',
+            messageCount: 0,
+            subTopicCount: 0,
+            children: [
+              {
+                id: 'conn1_0_0',
+                label: 'temperature',
+                messageCount: 0,
+                subTopicCount: 0,
+                children: [
+                  { id: 'conn1_0_0_0', label: 'living-room', messageCount: 0, subTopicCount: 0, children: [] },
+                ],
+              },
+              { id: 'conn1_0_1', label: 'humidity', messageCount: 0, subTopicCount: 0, children: [] },
+            ],
+          },
+        ],
+      },
+    ]
+
+    expect(findFullTopicPath(treeData, 'conn1_0_0_0')).to.equal('sensors/temperature/living-room')
+    expect(findFullTopicPath(treeData, 'conn1_0_0')).to.equal('sensors/temperature')
+    expect(findFullTopicPath(treeData, 'conn1_0_1')).to.equal('sensors/humidity')
+    expect(findFullTopicPath(treeData, 'conn1_0')).to.equal('sensors')
+    // The root node contributes no label.
+    expect(findFullTopicPath(treeData, 'conn1')).to.equal('')
+    expect(findFullTopicPath(treeData, 'missing')).to.equal(null)
+  })
+
+  it('pins child ids to the zero-based sibling index', () => {
+    const tree: TopicTreeNode[] = []
+
+    updateTopicTreeNode(tree, { packet: makePublishPacket('sensors/temperature'), connectionInfo })
+    const host = tree[0]
+    expect(host.children![0].id).to.equal('test-connection-id_0')
+    expect(host.children![0].children![0].id).to.equal('test-connection-id_0_0')
+
+    updateTopicTreeNode(tree, { packet: makePublishPacket('actuators'), connectionInfo })
+    expect(host.children![1].id).to.equal('test-connection-id_1')
+    expect(host.children![1].label).to.equal('actuators')
+  })
+
+  it('attaches new topics under existing nodes of a tree without a child index', () => {
+    const tree: TopicTreeNode[] = [
+      {
+        id: 'test-connection-id',
+        label: 'broker.emqx.io',
+        messageCount: 1,
+        subTopicCount: 1,
+        children: [
+          {
+            id: 'test-connection-id_0',
+            label: 'sensors',
+            messageCount: 1,
+            subTopicCount: 0,
+            children: [
+              { id: 'test-connection-id_0_0', label: 'temperature', messageCount: 1, subTopicCount: 0, children: [] },
+            ],
+          },
+        ],
+        connectionInfo,
+      },
+    ]
+
+    updateTopicTreeNode(tree, { packet: makePublishPacket('sensors/temperature/room'), connectionInfo })
+    const sensors = tree[0].children![0]
+    expect(sensors.id).to.equal('test-connection-id_0')
+    expect(sensors.children).to.have.lengthOf(1)
+    const temperature = sensors.children![0]
+    expect(temperature.id).to.equal('test-connection-id_0_0')
+    expect(temperature.messageCount).to.equal(2)
+    expect(temperature.children![0].id).to.equal('test-connection-id_0_0_0')
+    expect(temperature.children![0].label).to.equal('room')
+
+    updateTopicTreeNode(tree, { packet: makePublishPacket('sensors/humidity'), connectionInfo })
+    expect(sensors.children).to.have.lengthOf(2)
+    expect(sensors.children![1].id).to.equal('test-connection-id_0_1')
+    expect(sensors.children![1].label).to.equal('humidity')
   })
 })

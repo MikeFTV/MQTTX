@@ -46,7 +46,13 @@ You can also install EMQX with a [download package](https://www.emqx.com/en/try?
 
 ## Connect to MQTT Broker
 
-This section demonstrates how to use the MQTTX Desktop to connect to the public MQTT broker with the most simple settings requested. For advanced and other settings, see [Configure General Settings], [Configure Advanced Settings] and [MQTT 5.0]. <!-- Add links later-->
+Follow these steps to connect to the public broker. For all options, see [General Settings](../use-desktop/connect.md), [Advanced Connection Settings](../advanced/advanced-setting.md), and [MQTT 5.0 features](https://mqttx.app/docs/advanced#mqtt-50).
+
+When no connections are saved, the welcome page offers three shortcuts:
+
+- **New Connection**: Open the connection form, or press `Cmd/Ctrl + N`.
+- **Try public broker**: Create a connection named `broker.emqx.io` to `broker.emqx.io:1883` and connect immediately.
+- **Import Data**: Import JSON, YAML, CSV, XML, or Excel files. The app reloads after a successful import.
 
 1. Start your MQTT Broker and MQTTX Desktop. You can create a new client connection in either of the following 3 ways:
 
@@ -56,7 +62,7 @@ This section demonstrates how to use the MQTTX Desktop to connect to the public 
 
    - Click **+** -> **New Connection** in the **Connections** pane.  
 
-<img src="/Users/emqx/Documents/MQTTX/docs/desktop/en/quick-start/assets/new-connection.png" alt="new-connection" style="zoom:40%;" />
+![MQTTX empty connection page](/images/mqttx-empty-page.png)
 
 2. Enter the connection information of the MQTT broker in the **General** pane. To try a quick connection, you can just enter the name of the new connection, for example, `emqx_test,` and leave other options as default.
 

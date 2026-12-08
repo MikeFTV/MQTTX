@@ -44,7 +44,7 @@
     <div class="connections-list">
       <template v-if="!isLoadingData">
         <el-tree
-          :indent="8"
+          :indent="16"
           draggable
           ref="tree"
           :data="treeData"
@@ -52,8 +52,11 @@
           highlight-current
           @node-drop="handleDrop"
           @node-drag-end="handleDragEnd"
-          @node-click="handleNodeExpand"
+          @node-click="handleNodeClick"
+          @node-expand="handleNodeExpand($event, true)"
+          @node-collapse="handleNodeExpand($event, false)"
           :allow-drop="allowDrop"
+          :allow-drag="allowDrag"
         >
           <span class="custom-tree-node" slot-scope="{ node, data }">
             <el-input
@@ -70,6 +73,7 @@
             <div
               v-else-if="!data.isCollection"
               class="connection-item"
+              :class="{ 'menu-open': isConnectionMenuOpen(data) }"
               @click="handleSelectConnection(data)"
               @contextmenu.prevent="handleContextMenu(data, $event)"
             >
@@ -93,16 +97,28 @@
                 </el-tooltip>
               </div>
               <div v-if="data.ssl" class="ssl-tag">
-                <div>SSL</div>
+                <span>SSL</span>
               </div>
               <div v-if="unreadMessageCount[data.id] > 0" class="new-msg-count">
                 {{ unreadMessageCount[data.id] }}
               </div>
+              <button
+                v-if="!isNewWindow"
+                type="button"
+                class="row-action-trigger"
+                :aria-label="$t('connections.connectionMenu')"
+                :title="$t('connections.connectionMenu')"
+                @click.stop="openConnectionMenuFromButton(data, $event)"
+                @mousedown.stop="onOperPointerDown"
+              >
+                <i class="iconfont icon-more"></i>
+              </button>
             </div>
             <!-- collection -->
             <div
               v-else
               class="custom-tree-node-collection"
+              :class="{ 'menu-open': isCollectionMenuOpen(data) }"
               @click="handleSelectCollection(data)"
               @contextmenu.prevent="handleCollectionContextMenu($event, data)"
             >
@@ -119,6 +135,16 @@
                   <span>{{ data.name }}</span>
                 </div>
               </el-tooltip>
+              <button
+                type="button"
+                class="row-action-trigger"
+                :aria-label="$t('connections.collectionMenu')"
+                :title="$t('connections.collectionMenu')"
+                @click.stop="openCollectionMenuFromButton(data, $event)"
+                @mousedown.stop="onOperPointerDown"
+              >
+                <i class="iconfont icon-more"></i>
+              </button>
             </div>
           </span>
         </el-tree>
@@ -126,7 +152,7 @@
       <template v-else>
         <el-skeleton class="connections-list-skeleton" :row="8" animated />
       </template>
-      <contextmenu :visible.sync="showContextmenu" v-bind="contextmenuConfig">
+      <contextmenu :visible.sync="showContextmenu" v-bind="contextmenuConfig" :anchor="connectionMenuAnchor">
         <a href="javascript:;" class="context-menu__item" @click="handleNewWindow">
           <i class="iconfont icon-new-window"></i>{{ $t('common.newWindow') }}
         </a>
@@ -146,7 +172,11 @@
           <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
         </a>
       </contextmenu>
-      <contextmenu :visible.sync="showCollectionsContextmenu" v-bind="collectionsContextmenuConfig">
+      <contextmenu
+        :visible.sync="showCollectionsContextmenu"
+        v-bind="collectionsContextmenuConfig"
+        :anchor="collectionsMenuAnchor"
+      >
         <a href="javascript:;" class="context-menu__item" @click="handleNewCollection">
           <i class="iconfont icon-new"></i>{{ $t('connections.newCollection') }}
         </a>
@@ -174,6 +204,8 @@ import '@/assets/font/iconfont'
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
+import { globalEventBus } from '@/utils/globalEventBus'
+import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 
 @Component({
   components: {
@@ -192,10 +224,10 @@ export default class ConnectionsList extends Vue {
   @Getter('currentTheme') private theme!: Theme
   @Getter('connectionTreeState') private treeState!: ConnectionTreeStateMap
 
-  private isLoadingData: boolean = false
+  private isLoadingData = false
   private connectionId: string = this.$route.params.id
-  private showContextmenu: boolean = false
-  private showCollectionsContextmenu: boolean = false
+  private showContextmenu = false
+  private showCollectionsContextmenu = false
   private selectedConnection: ConnectionModel | null = null
   private selectedCollection: CollectionModel | null = null
   private contextmenuConfig: ContextmenuModel = {
@@ -206,18 +238,26 @@ export default class ConnectionsList extends Vue {
     top: 0,
     left: 0,
   }
+  // Set by the ⋯ entry, so the menu hangs off the button instead of the pointer.
+  private connectionMenuAnchor: DOMRect | null = null
+  private collectionsMenuAnchor: DOMRect | null = null
   private treeData: ConnectionModelTree[] = []
+
+  // Set while a press on ⋯ is held, so el-tree won't start a row drag (see allowDrag).
+  private operPointerActive = false
 
   @Watch('showContextmenu')
   private handleShowContextmenuChange(val: boolean) {
     if (!val) {
       this.selectedConnection = null
+      this.connectionMenuAnchor = null
     }
   }
   @Watch('showCollectionsContextmenu')
   private handleShowCollectionContextMenuChange(val: boolean) {
     if (!val) {
       this.selectedCollection = null
+      this.collectionsMenuAnchor = null
     }
   }
   @Watch('$route.params.id')
@@ -226,8 +266,11 @@ export default class ConnectionsList extends Vue {
       if (id) {
         const treeRef = this.$refs.tree as ElTree<ConnectionModelTree['id'], ConnectionModelTree>
         treeRef?.setCurrentKey(id)
-        this.connectionId = id
-        this.expandTreeNodeAncestor(id)
+        if (treeRef?.getNode(id)) {
+          this.connectionId = id
+          this.expandTreeNodeAncestor(id)
+          this.loadConnectionState()
+        }
         this.initUnreadMessageCount(id)
       }
     })
@@ -237,19 +280,20 @@ export default class ConnectionsList extends Vue {
     return this.$route.name === 'newWindow'
   }
 
-  private handleNodeExpand(data: ConnectionModelTree, node: TreeNode<ConnectionModelTree['id'], ConnectionModelTree>) {
+  private handleNodeClick() {
     this.showContextmenu = false
     this.showCollectionsContextmenu = false
-    if (data && node && data.isCollection) {
-      if (!data.id) return
-      this.setConnectionsTree({
-        id: data.id,
-        expanded: node.expanded,
-      } as ConnectionTreeState)
-    }
   }
 
-  private expandTreeNodeAncestor(id: string) {
+  private handleNodeExpand(data: ConnectionModelTree, expanded: boolean) {
+    if (!data?.isCollection || !data.id) return
+    this.setConnectionsTree({
+      id: data.id,
+      expanded,
+    } as ConnectionTreeState)
+  }
+
+  private expandTreeNodeAncestor(id: string, preserveCollapsed = false) {
     const tree = this.treeData
     const expandNodeIDs: string[] = []
     const travelTree = (root: ConnectionModelTree): boolean => {
@@ -275,6 +319,7 @@ export default class ConnectionsList extends Vue {
     }
 
     expandNodeIDs.map((id) => {
+      if (preserveCollapsed && this.treeState[id]?.expanded === false) return
       this.setConnectionsTree({
         id,
         expanded: true,
@@ -331,6 +376,18 @@ export default class ConnectionsList extends Vue {
     return isAllow
   }
 
+  private allowDrag() {
+    return !this.operPointerActive
+  }
+
+  private onOperPointerDown() {
+    this.operPointerActive = true
+  }
+
+  private onDocumentMouseUp() {
+    this.operPointerActive = false
+  }
+
   private handleDragEnd(
     draggingNode: TreeNode<ConnectionModelTree['id'], ConnectionModelTree>,
     dropNode: TreeNode<CollectionModel['id'], CollectionModel>,
@@ -381,7 +438,7 @@ export default class ConnectionsList extends Vue {
     await flushCurSequenceId(this.treeData)
   }
 
-  public async loadData(firstLoad: boolean = false) {
+  public async loadData(firstLoad = false) {
     firstLoad && (this.isLoadingData = true)
     const { collectionService } = useServices()
     const treeData: ConnectionModelTree[] = (await collectionService.getAll()) ?? []
@@ -411,6 +468,7 @@ export default class ConnectionsList extends Vue {
 
     // load selected connection active state
     const { id } = this.$route.params
+    const preserveCollapsed = id === this.connectionId
     this.$nextTick(() => {
       const treeRef = this.$refs.tree as ElTree<ConnectionModelTree['id'], ConnectionModelTree>
       if (id) {
@@ -421,7 +479,7 @@ export default class ConnectionsList extends Vue {
 
     //load collection expanded state
     this.$nextTick(() => {
-      this.expandTreeNodeAncestor(id)
+      this.expandTreeNodeAncestor(id, preserveCollapsed)
       this.loadConnectionState()
     })
 
@@ -499,6 +557,7 @@ export default class ConnectionsList extends Vue {
       const { x, y } = getContextmenuPosition(event as MouseEvent, 180, 220)
       this.contextmenuConfig.left = x
       this.contextmenuConfig.top = y
+      this.connectionMenuAnchor = null
       this.showContextmenu = true
       this.showCollectionsContextmenu = false
       this.selectedConnection = row
@@ -512,12 +571,43 @@ export default class ConnectionsList extends Vue {
       const { x, y } = getContextmenuPosition(event as MouseEvent, 150, 130)
       this.collectionsContextmenuConfig.left = x
       this.collectionsContextmenuConfig.top = y
+      this.collectionsMenuAnchor = null
       this.showCollectionsContextmenu = true
       this.showContextmenu = false
       this.selectedCollection = row
     } else {
       this.showCollectionsContextmenu = false
     }
+  }
+
+  private openConnectionMenuFromButton(row: ConnectionModel, event: MouseEvent) {
+    if (this.isConnectionMenuOpen(row)) {
+      this.showContextmenu = false
+      return
+    }
+    this.connectionMenuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    this.showCollectionsContextmenu = false
+    this.selectedConnection = row
+    this.showContextmenu = true
+  }
+
+  private openCollectionMenuFromButton(row: CollectionModel, event: MouseEvent) {
+    if (this.isCollectionMenuOpen(row)) {
+      this.showCollectionsContextmenu = false
+      return
+    }
+    this.collectionsMenuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    this.showContextmenu = false
+    this.selectedCollection = row
+    this.showCollectionsContextmenu = true
+  }
+
+  private isConnectionMenuOpen(row: ConnectionModelTree): boolean {
+    return this.showContextmenu && this.selectedConnection?.id === row.id
+  }
+
+  private isCollectionMenuOpen(row: ConnectionModelTree): boolean {
+    return this.showCollectionsContextmenu && this.selectedCollection?.id === row.id
   }
 
   private initUnreadMessageCount(id: string) {
@@ -757,7 +847,10 @@ export default class ConnectionsList extends Vue {
   private handleCommand(command: 'newConnection' | 'newGroup') {
     switch (command) {
       case 'newConnection':
-        this.$router.push('/recent_connections/0?oper=create')
+        this.$router.push({
+          path: '/recent_connections/0',
+          query: { oper: 'create', parentId: this.selectedCollection?.id },
+        })
         break
       case 'newGroup':
         this.handleNewCollectionOnTop()
@@ -770,11 +863,23 @@ export default class ConnectionsList extends Vue {
   private mounted() {
     this.loadData(true)
     this.initUnreadMessageCount(this.connectionId)
+    globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
+    document.addEventListener('mouseup', this.onDocumentMouseUp)
+  }
+
+  /** The agent changed connections, groups or messages: reload the tree */
+  private onAgentDataChanged({ domain }: AgentDataChangedPayload) {
+    if (domain === 'connections' || domain === 'messages') this.loadData(false)
+  }
+
+  private beforeDestroy() {
+    globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
+    document.removeEventListener('mouseup', this.onDocumentMouseUp)
   }
 }
 </script>
 
-<style lang="scss" scope>
+<style lang="scss" scoped>
 @import '~@/assets/scss/variable.scss';
 @import '~@/assets/scss/mixins.scss';
 .connection-container {
@@ -821,23 +926,34 @@ export default class ConnectionsList extends Vue {
     .connections-list-skeleton {
       margin: 0 16px;
     }
-    .el-icon-document-copy {
-      font-size: 16px;
-    }
-    .el-tree {
+    // Element renders the tree rows itself, so the scope attribute stops above the tree root.
+    ::v-deep .el-tree {
       height: 100%;
       background-color: var(--color-bg-normal);
       .is-current > .el-tree-node__content {
         background: var(--color-bg-item);
+        // One class deeper than the base name rules below, which would win a tie.
+        .custom-tree-node .connection-item .client-name:not(.online),
+        .custom-tree-node .custom-tree-node-collection .collection-name {
+          color: var(--color-text-title);
+        }
       }
       .el-tree-node__content {
         .el-tree-node__expand-icon {
+          // 8px margin + 4px padding puts the caret glyph on the same 12px inset.
           padding: 4px;
+          margin-left: 8px;
+        }
+        // An empty collection is a leaf too and keeps the slot, so only hide it under connections.
+        &:has(.connection-item) > .el-tree-node__expand-icon {
+          display: none;
         }
         height: 100%;
         margin: 0 8px;
         border-radius: 8px;
-        &:hover {
+        // Same box as hover, so the open row's highlight is not inset by the arrow.
+        &:hover,
+        &:has(.menu-open) {
           background-color: var(--color-bg-item);
         }
         .custom-tree-node {
@@ -845,11 +961,41 @@ export default class ConnectionsList extends Vue {
           display: flex;
           align-items: center;
           justify-content: space-between;
+          // Flex items default to min-width: auto, which lets long names outgrow the row.
+          min-width: 0;
+          // Absolute, so revealing it never moves the row's content.
+          .row-action-trigger {
+            position: absolute;
+            top: 50%;
+            right: 4px;
+            transform: translateY(-50%);
+            opacity: 0;
+            pointer-events: none;
+          }
+          .connection-item,
+          .custom-tree-node-collection {
+            &:hover,
+            &:has(.row-action-trigger:focus-visible),
+            &.menu-open {
+              .row-action-trigger {
+                opacity: 1;
+                pointer-events: auto;
+              }
+            }
+            &.menu-open .row-action-trigger {
+              color: var(--color-text-title);
+            }
+          }
           .connection-item {
             @include flex-space-between;
             align-items: center;
-            height: 48px;
+            height: 40px;
             width: 100%;
+            min-width: 0;
+            // Paired with :indent="16", so a nested row starts at its parent's folder icon.
+            padding-left: 12px;
+            // 4px offset + 24px trigger + 4px gap: text stops just left of the ⋯.
+            padding-right: 32px;
             cursor: pointer;
             position: relative;
             transition: background 0.3s ease;
@@ -857,13 +1003,15 @@ export default class ConnectionsList extends Vue {
             .client-info {
               display: flex;
               align-items: center;
+              flex: 1 1 auto;
+              min-width: 0;
               margin-left: 0;
               .client-name {
                 display: block;
-                font-size: $font-size--body;
+                font-size: 13px;
                 font-weight: 500;
-                color: var(--color-text-title);
-                max-width: 200px;
+                color: var(--color-text-default);
+                min-width: 0;
                 white-space: nowrap;
                 text-overflow: ellipsis;
                 overflow: hidden;
@@ -874,24 +1022,36 @@ export default class ConnectionsList extends Vue {
             }
             .ssl-tag {
               position: absolute;
-              right: 0;
               top: 0;
-              width: 0;
-              height: 0;
-              border-top: 36px solid var(--color-main-green);
-              border-left: 36px solid transparent;
-              div {
+              right: 0;
+              width: 30px;
+              height: 30px;
+              pointer-events: none;
+              // Hard stop at 50% paints the top-right half as the corner triangle.
+              background: linear-gradient(to bottom left, var(--color-main-green) 50%, transparent 50%);
+              border-top-right-radius: 8px;
+              span {
+                // Triangle centroid; also keeps the rotated glyph off the hypotenuse.
                 position: absolute;
-                top: -32px;
-                right: -1px;
-                font-size: 12px;
-                transform: rotate(45deg);
+                top: 5px;
+                right: 1px;
+                font-size: 10px;
+                line-height: 10px;
+                font-weight: 600;
                 color: var(--color-text-active);
+                transform: rotate(45deg);
+              }
+            }
+            // SSL rows: the 30px triangle reaches the dots, so move the ⋯ left and the badge further in.
+            &:has(.ssl-tag) {
+              padding-right: 38px;
+              .row-action-trigger {
+                right: 10px;
               }
             }
             .new-msg-count {
-              position: absolute;
-              right: 8px;
+              flex: none;
+              margin-left: 8px;
               min-width: 18px;
               height: 18px;
               line-height: 18px;
@@ -901,19 +1061,23 @@ export default class ConnectionsList extends Vue {
               color: var(--color-text-active);
               font-size: $font-size--tips;
               text-align: center;
-              box-shadow: -8px 0 12px 4px var(--color-bg-item);
             }
           }
           .custom-tree-node-collection {
             width: 100%;
-            height: 48px;
+            height: 40px;
+            min-width: 0;
+            position: relative;
             @include flex-space-between;
+            // Same ⋯ gutter as the connection row above.
+            padding-right: 32px;
             .collection-name {
               display: flex;
               align-items: center;
-              font-size: $font-size--body;
+              min-width: 0;
+              font-size: 13px;
               font-weight: 500;
-              color: var(--color-text-title);
+              color: var(--color-text-default);
               max-width: 200px;
               svg {
                 width: 24px;
@@ -933,5 +1097,4 @@ export default class ConnectionsList extends Vue {
     }
   }
 }
-@include el-dropdown-menu-common;
 </style>

@@ -1,0 +1,560 @@
+import { expect } from 'chai'
+import path from 'path'
+import { EventEmitter } from 'events'
+import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
+import { createMessagingTools } from '@/utils/ai/agent/tools/messaging'
+import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
+import { ConnectionView } from '@/utils/ai/agent/connectionBridge'
+import { withTimeout } from '@/utils/ai/agent/tools/helpers'
+
+type FakeClient = EventEmitter & { connected: boolean }
+
+describe('MQTT tools', () => {
+  const connection = {
+    id: 'c1',
+    name: 'Local EMQX',
+    host: '127.0.0.1',
+    port: 1883,
+    protocol: 'mqtt',
+    path: '/mqtt',
+    clientId: 'cid',
+    username: 'user',
+    password: 'secret',
+    mqttVersion: '5.0',
+    clean: true,
+    keepalive: 60,
+    ssl: false,
+    rejectUnauthorized: true,
+    ca: 'CA',
+    cert: 'CERT',
+    key: 'KEY',
+    subscriptions: [{ topic: 'a/#', qos: 0, disabled: false }],
+    will: { lastWillTopic: 'w', lastWillPayload: 'secret payload', lastWillQos: 0, lastWillRetain: false },
+    parentId: 'g1',
+  } as unknown as ConnectionModel
+
+  let client: FakeClient
+  let view: ConnectionView
+  let deps: AgentToolDeps
+  let createCalls: ConnectionModel[]
+  let publishCalls: { topic: string; type: string; properties: unknown }[]
+  let disconnectCalls: number
+  let deleteCalls: number
+  let pushCalls: string[]
+  let reloadCalls: number
+  let updateCollectionCalls: { id: string; groupId: string | null }[]
+
+  const setup = () => {
+    client = new EventEmitter() as FakeClient
+    client.connected = true
+    publishCalls = []
+    disconnectCalls = 0
+    deleteCalls = 0
+    pushCalls = []
+    createCalls = []
+    reloadCalls = 0
+    updateCollectionCalls = []
+
+    view = {
+      connectionId: 'c1',
+      record: connection,
+      getClient: () => client,
+      isConnecting: () => false,
+      connect: async () => undefined,
+      cancelConnect: () => undefined,
+      disconnect: () => {
+        disconnectCalls += 1
+        client.connected = false
+      },
+      subscribe: async () => undefined,
+      unsubscribe: async () => true,
+      publish: async (message: MessageModel, type: PayloadType) => {
+        publishCalls.push({ topic: message.topic, type, properties: message.properties })
+      },
+      startTimedPublish: async () => undefined,
+      stopTimedPublish: () => undefined,
+      isTimedPublishing: () => false,
+      deleteConnection: async () => {
+        deleteCalls += 1
+      },
+      reload: async () => {
+        reloadCalls += 1
+      },
+    } as unknown as ConnectionView
+
+    deps = {
+      bridge: {
+        current: () => view,
+        open: async () => view,
+        register: () => undefined,
+        unregister: () => undefined,
+        configure: () => undefined,
+        connect: async () => undefined,
+      } as any,
+      services: {
+        connectionService: {
+          getAll: async () => [connection],
+          get: async (id: string) => (id === 'c1' ? connection : undefined),
+          create: async (data: ConnectionModel) => {
+            const created = { ...data, id: 'new-id' }
+            createCalls.push(created)
+            return created
+          },
+          update: async (id: string, data: ConnectionModel) => ({ ...data, id }),
+          updateCollectionId: async (id: string, groupId: string | null) => {
+            updateCollectionCalls.push({ id, groupId })
+          },
+        },
+        messageService: {
+          get: async () => ({
+            list: [
+              {
+                id: 'm1',
+                topic: 'a/b',
+                payload: 'x'.repeat(2500),
+                qos: 0,
+                retain: false,
+                out: false,
+                createAt: '2026-01-01 00:00:00',
+              },
+            ],
+            total: 1,
+            publishedTotal: 0,
+            receivedTotal: 1,
+            limit: 20,
+            page: 1,
+          }),
+        },
+        topicNodeService: { deleteTopicNodesForConnection: async () => undefined },
+        collectionService: { getAll: async () => [{ id: 'g1', name: 'My Group', children: [], isCollection: true }] },
+      } as any,
+      store: {
+        getters: { activeConnection: { c1: { client: { connected: true }, responseInformation: 'server info' } } },
+        dispatch: async () => undefined,
+      },
+      router: {
+        currentRoute: { path: '/recent_connections/c1', query: {}, params: { id: 'c1' } },
+        push: async (location: string) => {
+          pushCalls.push(location)
+        },
+      },
+      getPermissionMode: () => 'ask',
+      getConversationId: () => 'conversation-1',
+    }
+  }
+
+  beforeEach(setup)
+
+  it('lists connections with state and group name', async () => {
+    const tools = createConnectionTools(deps)
+    const result: any = await tools.list_connections.execute!({}, {} as any)
+
+    expect(result.connections).to.have.length(1)
+    expect(result.connections[0]).to.include({ id: 'c1', name: 'Local EMQX', connected: true, subscriptionCount: 1 })
+    expect(result.connections[0].group).to.equal('My Group')
+    expect(JSON.stringify(result)).to.not.contain('secret')
+  })
+
+  it('masks secrets in get_connection', async () => {
+    const tools = createConnectionTools(deps)
+    const result: any = await tools.get_connection.execute!({ connectionId: 'c1' }, {} as any)
+
+    expect(result.password).to.equal('***')
+    expect(result.ca).to.equal('CA')
+    expect(result.cert).to.equal('CERT')
+    expect(result.key).to.equal('KEY')
+    expect(result.will).to.include({ hasPayload: true })
+    expect(JSON.stringify(result)).to.not.contain('secret payload')
+    expect(result.subscriptions).to.deep.equal([{ topic: 'a/#', qos: 0, disabled: false }])
+  })
+
+  it('throws for a missing connection', async () => {
+    const tools = createConnectionTools(deps)
+    let error: Error | undefined
+    try {
+      await tools.get_connection.execute!({ connectionId: 'nope' }, {} as any)
+    } catch (caught) {
+      error = caught as Error
+    }
+    expect(error?.message).to.contain('not found')
+  })
+
+  it('creates a connection with the default port and a unique name', async () => {
+    const tools = createConnectionTools(deps)
+    const result: any = await tools.create_connection.execute!(
+      { name: 'Local EMQX', host: 'broker.emqx.io' } as any,
+      {} as any,
+    )
+
+    expect(result.name).to.equal('Local EMQX (2)')
+    expect(createCalls[0].port).to.equal(1883)
+    expect(createCalls[0].protocol).to.equal('mqtt')
+  })
+
+  it('reports reconnectRequired when updating a connected connection', async () => {
+    const tools = createConnectionTools(deps)
+    const result: any = await tools.update_connection.execute!(
+      { connectionId: 'c1', changes: { host: 'example.com' } } as any,
+      {} as any,
+    )
+    expect(result.reconnectRequired).to.equal(true)
+  })
+
+  it('reloads the open connection after an update', async () => {
+    const tools = createConnectionTools(deps)
+    await tools.update_connection.execute!({ connectionId: 'c1', changes: { name: 'Renamed' } } as any, {} as any)
+    expect(reloadCalls).to.equal(1)
+  })
+
+  it('creates a connection inside the requested group', async () => {
+    const tools = createConnectionTools(deps)
+    await tools.create_connection.execute!({ name: 'Grouped', host: 'broker.emqx.io', groupId: 'g1' } as any, {} as any)
+
+    expect(createCalls[0].parentId).to.equal('g1')
+    expect(createCalls[0]).to.not.have.property('groupId')
+  })
+
+  it('rejects a group that does not exist when creating', async () => {
+    const tools = createConnectionTools(deps)
+    let error: Error | undefined
+    try {
+      await tools.create_connection.execute!(
+        { name: 'Grouped', host: 'broker.emqx.io', groupId: 'missing' } as any,
+        {} as any,
+      )
+    } catch (caught) {
+      error = caught as Error
+    }
+    expect(error?.message).to.contain('not found')
+    expect(createCalls).to.have.length(0)
+  })
+
+  it('moves a connection into a group when updating', async () => {
+    const tools = createConnectionTools(deps)
+    await tools.update_connection.execute!({ connectionId: 'c1', changes: { groupId: 'g1' } } as any, {} as any)
+    expect(updateCollectionCalls).to.deep.equal([{ id: 'c1', groupId: 'g1' }])
+  })
+
+  it('moves a connection back to the top level when updating', async () => {
+    const tools = createConnectionTools(deps)
+    await tools.update_connection.execute!({ connectionId: 'c1', changes: { groupId: null } } as any, {} as any)
+    expect(updateCollectionCalls).to.deep.equal([{ id: 'c1', groupId: null }])
+  })
+
+  it('refuses to publish or subscribe on a disconnected connection', async () => {
+    client.connected = false
+    const tools = createMessagingTools(deps)
+
+    for (const name of ['publish', 'subscribe']) {
+      let error: Error | undefined
+      try {
+        await tools[name].execute!({ connectionId: 'c1', topic: 'a/b', payload: 'x' } as any, {} as any)
+      } catch (caught) {
+        error = caught as Error
+      }
+      expect(error?.message, name).to.contain('not connected')
+    }
+    expect(publishCalls).to.have.length(0)
+  })
+
+  it('publishes through the connection view', async () => {
+    const tools = createMessagingTools(deps)
+    const result: any = await tools.publish.execute!(
+      { connectionId: 'c1', topic: 'a/b', payload: '{"x":1}', qos: 1, payloadType: 'JSON' } as any,
+      {} as any,
+    )
+    expect(result).to.deep.equal({ published: true, topic: 'a/b', qos: 1 })
+    expect(publishCalls).to.deep.equal([{ topic: 'a/b', type: 'JSON', properties: {} }])
+  })
+
+  it('truncates long stored payloads', async () => {
+    const tools = createMessagingTools(deps)
+    const result: any = await tools.get_messages.execute!({ connectionId: 'c1' } as any, {} as any)
+    expect(result.total).to.equal(1)
+    expect(result.messages[0].payload).to.have.length(2000)
+    expect(result.messages[0].truncated).to.equal(true)
+  })
+
+  it('subscribes and verifies the subscription was accepted', async () => {
+    let subscribed: any
+    view = { ...view, subscribe: async (sub: any) => (subscribed = sub) } as ConnectionView
+    deps.bridge.current = () => view
+    const tools = createMessagingTools(deps)
+
+    const result: any = await tools.subscribe.execute!({ connectionId: 'c1', topic: 'a/#', qos: 1 } as any, {} as any)
+    expect(result).to.deep.equal({ subscribed: true, topic: 'a/#', qos: 1 })
+    expect(subscribed.topic).to.equal('a/#')
+  })
+
+  it('fails when the broker rejects a subscription', async () => {
+    view = { ...view, record: { ...connection, subscriptions: [] } as ConnectionModel } as ConnectionView
+    deps.bridge.current = () => view
+    const tools = createMessagingTools(deps)
+
+    let error: Error | undefined
+    try {
+      await tools.subscribe.execute!({ connectionId: 'c1', topic: 'a/#', qos: 1 } as any, {} as any)
+    } catch (caught) {
+      error = caught as Error
+    }
+    expect(error?.message).to.contain('rejected')
+  })
+
+  it('waits for messages, attaching the listener before the first await', async () => {
+    const tools = createMessagingTools(deps)
+    const pending = tools.wait_for_messages.execute!(
+      { connectionId: 'c1', topic: 'a/#', count: 1, timeoutSeconds: 5 } as any,
+      {} as any,
+    )
+
+    expect(client.listenerCount('message')).to.equal(1)
+    client.emit('message', 'other/topic', Buffer.from('drop me'))
+    client.emit('message', 'a/b', Buffer.from('hello'))
+
+    const result: any = await pending
+    expect(result.timedOut).to.equal(false)
+    expect(result.messages).to.have.length(1)
+    expect(result.messages[0].payload).to.equal('hello')
+    expect(client.listenerCount('message')).to.equal(0)
+  })
+
+  it('truncates a long waited payload like get_messages', async () => {
+    const tools = createMessagingTools(deps)
+    const pending = tools.wait_for_messages.execute!(
+      { connectionId: 'c1', count: 1, timeoutSeconds: 5 } as any,
+      {} as any,
+    )
+    client.emit('message', 'a/b', Buffer.from('x'.repeat(5000)))
+
+    const result: any = await pending
+    expect(result.messages[0].payload).to.have.length(2000)
+    expect(result.messages[0].truncated).to.equal(true)
+  })
+
+  it('returns base64 for a payload that is not valid UTF-8', async () => {
+    const tools = createMessagingTools(deps)
+    const pending = tools.wait_for_messages.execute!({ connectionId: 'c1' } as any, {} as any)
+    client.emit('message', 'a/b', Buffer.from([0xff, 0xfe]))
+    const result: any = await pending
+    expect(result.messages[0].encoding).to.equal('base64')
+  })
+
+  it('times out when no message arrives', async () => {
+    const tools = createMessagingTools(deps)
+    const result: any = await tools.wait_for_messages.execute!(
+      { connectionId: 'c1', timeoutSeconds: 1 } as any,
+      {} as any,
+    )
+    expect(result.timedOut).to.equal(true)
+    expect(result.messages).to.deep.equal([])
+    expect(client.listenerCount('message')).to.equal(0)
+  })
+
+  it('refuses to wait when the connection is not open', () => {
+    deps.bridge.current = () => null
+    const tools = createMessagingTools(deps)
+    expect(() => tools.wait_for_messages.execute!({ connectionId: 'c1' } as any, {} as any)).to.throw()
+  })
+
+  it('disconnects and deletes through the view', async () => {
+    const tools = createConnectionTools(deps)
+    const result: any = await tools.delete_connection.execute!({ connectionId: 'c1' } as any, {} as any)
+
+    expect(disconnectCalls).to.equal(1)
+    expect(deleteCalls).to.equal(1)
+    expect(result).to.deep.equal({ deleted: true, name: 'Local EMQX' })
+    expect(pushCalls).to.deep.equal(['/recent_connections'])
+  })
+
+  describe('TLS settings', () => {
+    const fixtures = path.resolve(process.cwd(), 'tests/unit/fixtures')
+    const certPath = path.join(fixtures, 'test-cert.pem')
+    const keyPath = path.join(fixtures, 'test-key.pem')
+
+    const createExpectingError = async (input: Record<string, unknown>): Promise<Error | undefined> => {
+      const tools = createConnectionTools(deps)
+      let error: Error | undefined
+      try {
+        await tools.create_connection.execute!({ name: 'TLS', host: 'broker.example.com', ...input } as any, {} as any)
+      } catch (caught) {
+        error = caught as Error
+      }
+      return error
+    }
+
+    it('should store the certificate paths and default to a self-signed setup', async () => {
+      const tools = createConnectionTools(deps)
+      await tools.create_connection.execute!(
+        {
+          name: 'TLS',
+          host: 'broker.example.com',
+          protocol: 'mqtts',
+          ca: certPath,
+          cert: certPath,
+          key: keyPath,
+        } as any,
+        {} as any,
+      )
+
+      expect(createCalls[0]).to.include({ certType: 'self', ca: certPath, cert: certPath, key: keyPath, ssl: true })
+    })
+
+    it('should join the ALPN protocols into a comma separated string', async () => {
+      const tools = createConnectionTools(deps)
+      await tools.create_connection.execute!(
+        { name: 'TLS', host: 'broker.example.com', protocol: 'wss', ALPNProtocols: ['mqtt', 'x'] } as any,
+        {} as any,
+      )
+
+      expect(createCalls[0].ALPNProtocols).to.equal('mqtt,x')
+      expect(createCalls[0].ssl).to.equal(true)
+    })
+
+    it('should reject TLS settings on a non-TLS protocol', async () => {
+      const error = await createExpectingError({ ca: certPath })
+      expect(error?.message).to.contain('need the protocol')
+    })
+
+    it('should reject a relative certificate path', async () => {
+      const error = await createExpectingError({ protocol: 'mqtts', ca: 'ca.crt' })
+      expect(error?.message).to.contain('absolute path')
+    })
+
+    it('should reject a certificate file that does not exist', async () => {
+      const error = await createExpectingError({ protocol: 'mqtts', ca: path.join(fixtures, 'nope.pem') })
+      expect(error?.message).to.contain('not found')
+    })
+
+    it('should require the certificate and the key together', async () => {
+      const error = await createExpectingError({ protocol: 'mqtts', cert: certPath })
+      expect(error?.message).to.contain('both "cert" and "key"')
+    })
+
+    it('should check the merged values when updating', async () => {
+      deps.services.connectionService.get = async () =>
+        ({ ...connection, ca: '', cert: certPath, key: '', certType: 'self' } as any)
+      const tools = createConnectionTools(deps)
+      let error: Error | undefined
+      try {
+        await tools.update_connection.execute!(
+          { connectionId: 'c1', changes: { protocol: 'mqtts', ALPNProtocols: ['mqtt'] } } as any,
+          {} as any,
+        )
+      } catch (caught) {
+        error = caught as Error
+      }
+      expect(error?.message).to.contain('both "cert" and "key"')
+    })
+  })
+
+  describe('create_zero_emqx_connection', () => {
+    const originalFetch = global.fetch
+    const instanceBody = {
+      instance_id: 'emqx-3a7f9c2b1d4e5678',
+      mqtts: { host: 'mqtt.example.com', port: 8883, uri: 'mqtts://mqtt.example.com:8883' },
+      wss: { host: 'mqtt.example.com', port: 8084, uri: 'wss://mqtt.example.com:8084/mqtt' },
+      credentials: { username: 'emqx-3a7f9c2b1d4e5678', password: 'opaque-secret' },
+      lifecycle: 'fixed_ttl',
+      expires_at: '2026-05-02T03:24:11Z',
+      idle_ttl_seconds: null,
+    }
+
+    const stubFetch = (status: number, body: unknown = instanceBody, statusText = '') => {
+      global.fetch = (async () => ({ status, statusText, json: async () => body })) as any
+    }
+
+    afterEach(() => {
+      global.fetch = originalFetch
+    })
+
+    it('should save a password protected MQTT 5 connection and not return the password', async () => {
+      stubFetch(201)
+      const tools = createConnectionTools(deps)
+
+      const result: any = await tools.create_zero_emqx_connection.execute!({}, {} as any)
+
+      expect(createCalls[0]).to.include({
+        name: 'Zero EMQX',
+        host: 'mqtt.example.com',
+        port: 8883,
+        protocol: 'mqtts',
+        ssl: true,
+        certType: 'server',
+        rejectUnauthorized: true,
+        mqttVersion: '5.0',
+        username: 'emqx-3a7f9c2b1d4e5678',
+        password: 'opaque-secret',
+      })
+      expect(result).to.deep.equal({
+        connectionId: 'new-id',
+        name: 'Zero EMQX',
+        host: 'mqtt.example.com',
+        port: 8883,
+        protocol: 'mqtts',
+        username: 'emqx-3a7f9c2b1d4e5678',
+        lifecycle: 'fixed_ttl',
+        expiresAt: '2026-05-02T03:24:11Z',
+        idleTtlSeconds: null,
+      })
+      expect(JSON.stringify(result)).to.not.contain('opaque-secret')
+    })
+
+    it('should number the name when a Zero EMQX connection already exists', async () => {
+      stubFetch(201)
+      deps.services.connectionService.getAll = async () => [{ id: 'c2', name: 'Zero EMQX' }] as any
+      const tools = createConnectionTools(deps)
+
+      const result: any = await tools.create_zero_emqx_connection.execute!({}, {} as any)
+
+      expect(result.name).to.equal('Zero EMQX (2)')
+      expect(createCalls[0].name).to.equal('Zero EMQX (2)')
+    })
+
+    it('should refuse while the user is editing a connection', async () => {
+      stubFetch(201)
+      deps.router.currentRoute = { path: '/', query: { oper: 'edit' }, params: {} }
+      const tools = createConnectionTools(deps)
+
+      let error: Error | undefined
+      try {
+        await tools.create_zero_emqx_connection.execute!({}, {} as any)
+      } catch (caught) {
+        error = caught as Error
+      }
+
+      expect(error?.message).to.contain('editing a connection')
+      expect(createCalls).to.have.length(0)
+    })
+
+    it('should not save a connection when provisioning fails', async () => {
+      stubFetch(500, { error: 'server_error', message: 'try later' }, 'Internal Server Error')
+      const tools = createConnectionTools(deps)
+
+      let error: Error | undefined
+      try {
+        await tools.create_zero_emqx_connection.execute!({}, {} as any)
+      } catch (caught) {
+        error = caught as Error
+      }
+
+      expect(error?.message).to.contain('500')
+      expect(createCalls).to.have.length(0)
+    })
+  })
+})
+
+describe('withTimeout', () => {
+  it('rejects with the message when the promise takes too long', async () => {
+    let error: Error | undefined
+    try {
+      await withTimeout(new Promise(() => undefined), 10, 'too slow')
+    } catch (caught) {
+      error = caught as Error
+    }
+    expect(error?.message).to.equal('too slow')
+  })
+
+  it('resolves with the value when the promise settles in time', async () => {
+    expect(await withTimeout(Promise.resolve(1), 1000, 'too slow')).to.equal(1)
+  })
+})

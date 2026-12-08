@@ -1,7 +1,13 @@
 import Vue from 'vue'
+import { normalizeBatchStorageMode, normalizeBatchMaxItems, normalizeBatchMaxBytes } from '@/utils/data'
+import log4js from 'log4js'
 import useServices from '@/database/useServices'
 import { getGlobal } from '@electron/remote'
 import { DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE, normalizeMaxPayloadDisplaySize } from '@/utils/data'
+import { DEFAULT_AGENT_MAX_STEPS, normalizeAgentMaxSteps } from '@/utils/data'
+import { DEFAULT_AGENT_REASONING, migrateLegacyThinkingModel, normalizeAgentReasoning } from '@/utils/ai/reasoning'
+import type { AgentReasoning } from '@/utils/ai/reasoning'
+import { ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, getEnableHardwareAccelerationSetting } from '@/utils/settings'
 
 const Store = require('electron-store')
 const electronStore = new Store()
@@ -28,13 +34,22 @@ const SET_OPEN_AI_HOST = 'SET_OPEN_AI_HOST'
 const SET_OPEN_AI_API_KEY = 'SET_OPEN_AI_API_KEY'
 const SET_MODEL = 'SET_MODEL'
 const SET_INSERT_BUTTON_ADDED = 'SET_INSERT_BUTTON_ADDED'
-const TOGGLE_ENABLE_COPILOT = 'TOGGLE_ENABLE_COPILOT'
+const TOGGLE_ENABLE_AGENT = 'TOGGLE_ENABLE_AGENT'
 const SET_LOG_LEVEL = 'SET_LOG_LEVEL'
 const TOGGLE_SHOW_CONNECTION_LIST = 'TOGGLE_SHOW_CONNECTION_LIST'
 const SET_DATABASE_FAIL_MESSAGE = 'SET_DATABASE_FAIL_MESSAGE'
 const TOGGLE_IGNORE_QOS0_MESSAGE = 'TOGGLE_IGNORE_QOS0_MESSAGE'
 const TOGGLE_TOPIC_WHITESPACE_DETECTION = 'TOGGLE_TOPIC_WHITESPACE_DETECTION'
+const TOGGLE_DECOMPRESS_GZIP = 'TOGGLE_DECOMPRESS_GZIP'
 const SET_MAX_PAYLOAD_DISPLAY_SIZE = 'SET_MAX_PAYLOAD_DISPLAY_SIZE'
+const TOGGLE_ENABLE_HARDWARE_ACCELERATION = 'TOGGLE_ENABLE_HARDWARE_ACCELERATION'
+const SET_AGENT_PERMISSION_MODE = 'SET_AGENT_PERMISSION_MODE'
+const SET_AGENT_MAX_STEPS = 'SET_AGENT_MAX_STEPS'
+const SET_AGENT_REASONING = 'SET_AGENT_REASONING'
+const SET_BATCH_PUBLISH_ENABLED = 'SET_BATCH_PUBLISH_ENABLED'
+const SET_BATCH_STORAGE_MODE = 'SET_BATCH_STORAGE_MODE'
+const SET_BATCH_MAX_ITEMS = 'SET_BATCH_MAX_ITEMS'
+const SET_BATCH_MAX_BYTES = 'SET_BATCH_MAX_BYTES'
 
 const getShowConnectionList = (): boolean => {
   const _showConnectionList: string | null = localStorage.getItem('showConnectionList')
@@ -42,6 +57,10 @@ const getShowConnectionList = (): boolean => {
     return true
   }
   return JSON.parse(_showConnectionList)
+}
+
+const getEnableHardwareAcceleration = (): boolean => {
+  return getEnableHardwareAccelerationSetting(electronStore)
 }
 
 const settingData = getGlobal('sharedData')
@@ -64,7 +83,7 @@ const app = {
     willMessageVisible: true,
     currentScript: null,
     currentConnectionId: null,
-    enableCopilot: settingData.enableCopilot,
+    enableAgent: settingData.enableAgent,
     openAIAPIHost: settingData.openAIAPIHost || 'https://api.openai.com/v1',
     openAIAPIKey: settingData.openAIAPIKey || '',
     model: settingData.model || 'gpt-4o',
@@ -74,9 +93,18 @@ const app = {
     connectDatabaseFailMessage: settingData.connectDatabaseFailMessage || '',
     ignoreQoS0Message: settingData.ignoreQoS0Message || false,
     topicWhitespaceDetection: settingData.topicWhitespaceDetection || false,
+    decompressGzip: settingData.decompressGzip || false,
     maxPayloadDisplaySize: normalizeMaxPayloadDisplaySize(
       electronStore.get('settings.maxPayloadDisplaySize', DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE),
     ),
+    enableHardwareAcceleration: getEnableHardwareAcceleration(),
+    agentPermissionMode: electronStore.get('settings.agentPermissionMode', 'ask'),
+    agentMaxSteps: normalizeAgentMaxSteps(electronStore.get('settings.agentMaxSteps', DEFAULT_AGENT_MAX_STEPS)),
+    agentReasoning: normalizeAgentReasoning(electronStore.get('settings.agentReasoning', DEFAULT_AGENT_REASONING)),
+    batchPublishEnabled: electronStore.get('settings.batchPublishEnabled', false) === true,
+    batchStorageMode: normalizeBatchStorageMode(electronStore.get('settings.batchStorageMode')),
+    batchMaxItems: normalizeBatchMaxItems(electronStore.get('settings.batchMaxItems')),
+    batchMaxBytes: normalizeBatchMaxBytes(electronStore.get('settings.batchMaxBytes')),
   },
   mutations: {
     [TOGGLE_THEME](state: App, currentTheme: Theme) {
@@ -104,15 +132,15 @@ const app = {
       state.jsonHighlight = jsonHighlight
     },
     [CHANGE_ACTIVE_CONNECTION](state: App, payload: Client) {
-      const { id, client } = payload
+      const { id, ...connection } = payload
       if (state.activeConnection[id]) {
         // already exists activeConnection
-        Vue.set(state.activeConnection[id], 'client', client)
+        Object.entries(connection).forEach(([key, value]) => {
+          Vue.set(state.activeConnection[id], key, value)
+        })
       } else {
         // new activeConnection
-        Vue.set(state.activeConnection, id, {
-          client,
-        })
+        Vue.set(state.activeConnection, id, connection)
       }
     },
     [REMOVE_ACTIVE_CONNECTION](state: App, id: string) {
@@ -121,7 +149,10 @@ const app = {
       delete state.showClientInfo[id]
     },
     [CHANGE_SUBSCRIPTIONS](state: App, payload: Subscriptions) {
-      state.activeConnection[payload.id].subscriptions = payload.subscriptions
+      // A connection that has not connected yet has no activeConnection entry
+      if (state.activeConnection[payload.id]) {
+        state.activeConnection[payload.id].subscriptions = payload.subscriptions
+      }
     },
     [SHOW_CLIENT_INFO](state: App, payload: ClientInfo) {
       state.showClientInfo[payload.id] = payload.showClientInfo
@@ -168,8 +199,8 @@ const app = {
     [SET_INSERT_BUTTON_ADDED](state: App, isPrismButtonAdded: boolean) {
       state.isPrismButtonAdded = isPrismButtonAdded
     },
-    [TOGGLE_ENABLE_COPILOT](state: App, enableCopilot: boolean) {
-      state.enableCopilot = enableCopilot
+    [TOGGLE_ENABLE_AGENT](state: App, enableAgent: boolean) {
+      state.enableAgent = enableAgent
     },
     [SET_LOG_LEVEL](state: App, logLevel: LogLevel) {
       state.logLevel = logLevel
@@ -187,8 +218,35 @@ const app = {
     [TOGGLE_TOPIC_WHITESPACE_DETECTION](state: App, topicWhitespaceDetection: boolean) {
       state.topicWhitespaceDetection = topicWhitespaceDetection
     },
+    [TOGGLE_DECOMPRESS_GZIP](state: App, decompressGzip: boolean) {
+      state.decompressGzip = decompressGzip
+    },
     [SET_MAX_PAYLOAD_DISPLAY_SIZE](state: App, maxPayloadDisplaySize: number) {
       state.maxPayloadDisplaySize = maxPayloadDisplaySize
+    },
+    [TOGGLE_ENABLE_HARDWARE_ACCELERATION](state: App, enableHardwareAcceleration: boolean) {
+      state.enableHardwareAcceleration = enableHardwareAcceleration
+    },
+    [SET_AGENT_PERMISSION_MODE](state: App, agentPermissionMode: 'ask' | 'auto') {
+      state.agentPermissionMode = agentPermissionMode
+    },
+    [SET_AGENT_MAX_STEPS](state: App, agentMaxSteps: number) {
+      state.agentMaxSteps = agentMaxSteps
+    },
+    [SET_AGENT_REASONING](state: App, agentReasoning: AgentReasoning) {
+      state.agentReasoning = agentReasoning
+    },
+    [SET_BATCH_PUBLISH_ENABLED](state: App, value: boolean): void {
+      state.batchPublishEnabled = value
+    },
+    [SET_BATCH_STORAGE_MODE](state: App, mode: App['batchStorageMode']): void {
+      state.batchStorageMode = mode
+    },
+    [SET_BATCH_MAX_ITEMS](state: App, value: number): void {
+      state.batchMaxItems = value
+    },
+    [SET_BATCH_MAX_BYTES](state: App, value: number): void {
+      state.batchMaxBytes = value
     },
   },
   actions: {
@@ -270,10 +328,10 @@ const app = {
     async SET_CURRENT_CONNECTION_ID({ commit }: any, currentConnectionId: string) {
       commit(SET_CURRENT_CONNECTION_ID, currentConnectionId)
     },
-    async TOGGLE_ENABLE_COPILOT({ commit }: any, payload: App) {
+    async TOGGLE_ENABLE_AGENT({ commit }: any, payload: App) {
       const { settingService } = useServices()
-      commit(TOGGLE_ENABLE_COPILOT, payload.enableCopilot)
-      settingData.enableCopilot = payload.enableCopilot
+      commit(TOGGLE_ENABLE_AGENT, payload.enableAgent)
+      settingData.enableAgent = payload.enableAgent
       await settingService.update(payload)
     },
     async SET_OPEN_AI_HOST({ commit }: any, payload: App) {
@@ -301,6 +359,8 @@ const app = {
       const { settingService } = useServices()
       commit(SET_LOG_LEVEL, payload.logLevel)
       settingData.logLevel = payload.logLevel
+      // Apply the level to the running logger too, so the change takes effect immediately
+      log4js.getLogger().level = payload.logLevel
       await settingService.update(payload)
     },
     TOGGLE_SHOW_CONNECTION_LIST({ commit }: any, payload: App) {
@@ -320,10 +380,72 @@ const app = {
       settingData.topicWhitespaceDetection = payload.topicWhitespaceDetection
       electronStore.set('settings.topicWhitespaceDetection', payload.topicWhitespaceDetection)
     },
+    TOGGLE_DECOMPRESS_GZIP({ commit }: any, payload: App) {
+      commit(TOGGLE_DECOMPRESS_GZIP, payload.decompressGzip)
+      settingData.decompressGzip = payload.decompressGzip
+      electronStore.set('settings.decompressGzip', payload.decompressGzip)
+    },
     SET_MAX_PAYLOAD_DISPLAY_SIZE({ commit }: any, payload: App) {
       const normalizedValue = normalizeMaxPayloadDisplaySize(payload.maxPayloadDisplaySize)
       commit(SET_MAX_PAYLOAD_DISPLAY_SIZE, normalizedValue)
       electronStore.set('settings.maxPayloadDisplaySize', normalizedValue)
+    },
+    TOGGLE_ENABLE_HARDWARE_ACCELERATION({ commit }: any, payload: App) {
+      commit(TOGGLE_ENABLE_HARDWARE_ACCELERATION, payload.enableHardwareAcceleration)
+      settingData.enableHardwareAcceleration = payload.enableHardwareAcceleration
+      electronStore.set(ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, payload.enableHardwareAcceleration)
+    },
+    SET_AGENT_PERMISSION_MODE({ commit }: any, payload: App) {
+      commit(SET_AGENT_PERMISSION_MODE, payload.agentPermissionMode)
+      electronStore.set('settings.agentPermissionMode', payload.agentPermissionMode)
+    },
+    SET_AGENT_MAX_STEPS({ commit }: any, payload: App) {
+      const normalizedValue = normalizeAgentMaxSteps(payload.agentMaxSteps)
+      commit(SET_AGENT_MAX_STEPS, normalizedValue)
+      electronStore.set('settings.agentMaxSteps', normalizedValue)
+    },
+    SET_AGENT_REASONING({ commit }: any, payload: App) {
+      const normalizedValue = normalizeAgentReasoning(payload.agentReasoning)
+      commit(SET_AGENT_REASONING, normalizedValue)
+      electronStore.set('settings.agentReasoning', normalizedValue)
+    },
+    /**
+     * One-off startup fix-up: model ids saved before reasoning became a setting carried a `-thinking`
+     * suffix. The suffix is dropped, and thinking stays on (High) unless the user picked a level.
+     * Dispatched once from `main.ts`, before the UI mounts.
+     */
+    async MIGRATE_LEGACY_AGENT_REASONING({ state, dispatch }: any) {
+      const migration = migrateLegacyThinkingModel(state.model, electronStore.get('settings.agentReasoning'))
+      if (!migration.migrated) return
+
+      await dispatch('SET_MODEL', { model: migration.model })
+      if (migration.agentReasoning) await dispatch('SET_AGENT_REASONING', { agentReasoning: migration.agentReasoning })
+    },
+    // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
+    [SET_BATCH_PUBLISH_ENABLED]({ commit }: any, payload: App): void {
+      commit(SET_BATCH_PUBLISH_ENABLED, payload.batchPublishEnabled)
+      electronStore.set('settings.batchPublishEnabled', payload.batchPublishEnabled)
+    },
+    // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
+    [SET_BATCH_STORAGE_MODE]({ commit }: any, payload: App): void {
+      const normalizedValue = normalizeBatchStorageMode(payload.batchStorageMode)
+      if (normalizedValue !== payload.batchStorageMode) return
+      commit(SET_BATCH_STORAGE_MODE, normalizedValue)
+      electronStore.set('settings.batchStorageMode', normalizedValue)
+    },
+    // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
+    [SET_BATCH_MAX_ITEMS]({ commit }: any, payload: App): void {
+      const normalizedValue = normalizeBatchMaxItems(payload.batchMaxItems)
+      if (normalizedValue !== payload.batchMaxItems) return
+      commit(SET_BATCH_MAX_ITEMS, normalizedValue)
+      electronStore.set('settings.batchMaxItems', normalizedValue)
+    },
+    // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
+    [SET_BATCH_MAX_BYTES]({ commit }: any, payload: App): void {
+      const normalizedValue = normalizeBatchMaxBytes(payload.batchMaxBytes)
+      if (normalizedValue !== payload.batchMaxBytes) return
+      commit(SET_BATCH_MAX_BYTES, normalizedValue)
+      electronStore.set('settings.batchMaxBytes', normalizedValue)
     },
   },
 }

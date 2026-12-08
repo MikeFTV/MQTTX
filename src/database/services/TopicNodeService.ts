@@ -3,18 +3,18 @@ import { InjectRepository } from 'typeorm-typedi-extensions'
 import TopicNodeEntity from '@/database/models/TopicNodeEntity'
 import { EntityManager, Repository, TreeRepository } from 'typeorm'
 import ConnectionEntity from '../models/ConnectionEntity'
-import MessageService from './MessageService'
-import { getMessageId } from '@/utils/idGenerator'
 import ConnectionService from './ConnectionService'
 import { flattenTopicTree } from '@/utils/topicTree'
+import MessageService from './MessageService'
+import { getMessageId } from '@/utils/idGenerator'
 
 @Service()
 export default class TopicNodeService {
   constructor(
-    // @ts-ignore
+    // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(TopicNodeEntity)
     private topicNodeRepository: TreeRepository<TopicNodeEntity>,
-    // @ts-ignore
+    // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(ConnectionEntity)
     private connectionRepository: Repository<ConnectionEntity>,
     private messageService: MessageService,
@@ -166,8 +166,10 @@ export default class TopicNodeService {
     savedMessagesCount: number
   }> {
     const groupedMessages = this.groupedMessagesByConnectionID(topicNodes)
-    const groupedEntities = this.groupedEntitiesByConnectionID(topicNodes)
-    this.establishNodeEntityRelationships(topicNodes, Array.from(groupedEntities.values()).flat())
+    // Keep the last snapshot of each node; Map preserves first-seen (parent-first) order.
+    const dedupedNodes = Array.from(new Map(topicNodes.map((node) => [node.id, node])).values())
+    const groupedEntities = this.groupedEntitiesByConnectionID(dedupedNodes)
+    this.establishNodeEntityRelationships(dedupedNodes, Array.from(groupedEntities.values()).flat())
 
     const savedEntities: TopicNodeEntity[] = []
     const savedMessages: MessageModel[] = []

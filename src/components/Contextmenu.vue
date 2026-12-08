@@ -1,19 +1,15 @@
 <template>
   <transition name="el-zoom-in-top">
-    <el-card
-      v-if="visible"
-      class="contextmenu"
-      :style="{ top: `${top}px`, left: `${left}px` }"
-      v-click-outside="handleClickoutside"
-    >
+    <el-card v-if="visible" class="contextmenu" :style="menuStyle" v-click-outside="handleClickoutside">
       <slot></slot>
     </el-card>
   </transition>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import ClickOutside from 'vue-click-outside'
+import getContextmenuPosition from '@/utils/getContextmenuPosition'
 
 @Component({
   directives: {
@@ -21,9 +17,50 @@ import ClickOutside from 'vue-click-outside'
   },
 })
 export default class Contextmenu extends Vue {
-  @Prop({ required: true }) public top!: number
-  @Prop({ required: true }) public left!: number
+  @Prop({ default: 0 }) public top!: number
+  @Prop({ default: 0 }) public left!: number
   @Prop({ required: true }) public visible!: boolean
+  /** The button the menu hangs off; without it, `top`/`left` place the menu. */
+  @Prop({ default: null }) public anchor!: DOMRect | null
+
+  private anchorPlacement: { top: number; left: number } | null = null
+
+  private get menuStyle(): { top: string; left: string } {
+    const { top, left } = this.anchorPlacement || { top: this.top, left: this.left }
+    return { top: `${top}px`, left: `${left}px` }
+  }
+
+  @Watch('visible')
+  @Watch('anchor')
+  private onAnchorOrVisibilityChanged() {
+    if (!this.visible || !this.anchor) {
+      this.anchorPlacement = null
+      return
+    }
+    this.placeAtAnchor()
+  }
+
+  private mounted() {
+    this.placeAtAnchor()
+  }
+
+  /** Content-sized menu: measure it after render, before paint. */
+  private placeAtAnchor(): void {
+    if (!this.visible || !this.anchor) return
+
+    this.$nextTick(() => {
+      const anchor = this.anchor
+      const el = this.$el as HTMLElement | undefined
+      if (!this.visible || !anchor || !el || !el.offsetWidth) return
+
+      const { x, y } = getContextmenuPosition(
+        { clientX: anchor.right - el.offsetWidth, clientY: anchor.bottom + 4 } as MouseEvent,
+        el.offsetWidth,
+        el.offsetHeight,
+      )
+      this.anchorPlacement = { top: y, left: x }
+    })
+  }
 
   private handleClickoutside() {
     if (this.visible) {
@@ -34,9 +71,11 @@ export default class Contextmenu extends Vue {
 </script>
 
 <style lang="scss">
-.contextmenu {
+// Beat element-reset's .el-card background.
+.el-card.contextmenu {
   position: fixed;
   z-index: 10000;
+  background: var(--color-bg-messagebox);
   .el-card__body {
     padding: 8px 0px;
     .context-menu__item {

@@ -1,33 +1,41 @@
-# MQTTX  manual
+# MQTTX Manual
+
+> This manual covers MQTTX Desktop v1.13.2. For the latest documentation, see [mqttx.app/docs](https://mqttx.app/docs).
 
 ## Table of Contents
 
-- [Introduction](#Introduction)
-- [Installation](#Downloading-and-Installation)
-- [Usage](#Usage)
-- [Development Guide](#Development-Guide)
+- [Introduction](#introduction)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Development Guide](#development-guide)
+- [FAQ](#faq)
 
 ## Introduction
 
-[MQTTX](https://mqttx.app) is an open-source, cross-platform MQTT 5.0 desktop client initially developed by [EMQ](https://www.emqx.com/), which can run on macOS, Linux, and Windows.
+[MQTTX Desktop](https://mqttx.app) is an open-source MQTT 5.0 client from [EMQ](https://www.emqx.com/) for macOS, Windows, and Linux. Its chat-style interface supports multiple connections and subscriptions over TCP, TLS, and WebSocket, with MQTTX Agent for connection setup, messaging, and troubleshooting in natural language.
 
-The `UI` of [MQTTX](https://mqttx.app) adopts the chat interface, simplifying the page operation logic. It allows users to create multiple MQTT connections, which facilitates users to quickly test the `MQTT/MQTTS` connection and the subscription and publication of `MQTT` messages.
-
-Before downloading and installing, please visit our [website](https://mqttx.app) or [GitHub](https://github.com/emqx/MQTTX) to understand and obtain the latest version information. The newest version helps improve the user experience. If you are familiar with this project, you can also directly clone the repository source code of [MQTTX](https://mqttx.app)  and build and use it yourself. During the use process, if you have any questions, you can go to  [GitHub issues](https://github.com/emqx/MQTTX/issues) to express queries and opinions or fork our project and submit the modified PR to us. We will review and reply carefully.
+Download the latest release from the [website](https://mqttx.app) or [GitHub](https://github.com/emqx/MQTTX), or build it from [source](https://github.com/emqx/MQTTX). Report problems and suggestions in [GitHub issues](https://github.com/emqx/MQTTX/issues); fork the project and submit a pull request to contribute.
 
 ### Preview
 
 ![mqttx-gif](../assets/mqttx-gif.gif)
 
-- Cross-platform, support Windows, macOS, Linux
-- Supports MQTT v3.1.1 and MQTT v5.0
-- Support CA, self-signed certificate, and single and two-way SSL authentication
-- Theme switching between Light, Dark, and Night(purple)
-- Support Simplified Chinese and English
-- Support MQTT over WebSockets
-- Support for color customization for subscriptions
-- Support for automatic subscribing to $SYS and hierarchical expansion
-- Support multiple payload formats of Hex, Base64, JSON, Plaintext
+- Runs on Windows, macOS, and Linux
+- Fully compliant with MQTT 5.0, 3.1.1, and 3.1
+- MQTT 5.0 user properties on connect, publish, and subscribe, plus SCRAM enhanced authentication
+- CONNACK Response Information on the connection page
+- CA-signed and self-signed certificates, with one-way and two-way SSL/TLS authentication
+- MQTT over WebSockets
+- MQTTX Agent that operates MQTTX in natural language, with Skills, MCP, action approval, and multiple model providers
+- Payload formats: Plaintext, JSON, Base64, Hex, CBOR, and MsgPack, with Protobuf and Avro schemas
+- Automatic GZIP decompression of received messages
+- Custom scripts and timed messages for MQTT pub/sub simulation
+- Viewer tools: Topic Tree, Dashboard, Traffic Monitor, and Payload Inspector
+- A publish area and publish history per connection
+- Customizable colors for subscriptions
+- Data backup and recovery in JSON, CSV, Excel, XML, and YAML, with JSON keeping connection groups
+- Light, Dark, and Night themes
+- Available in English, Simplified Chinese, Japanese, Turkish, Hungarian, and Korean
 
 ## Installation
 
@@ -39,13 +47,13 @@ If network reasons cause slow network speeds or jam when downloading from GitHub
 
 - macOS
 
-For macOS users, it is recommended to download from the Mac App Store.
+For the current desktop release, download a package from the [MQTTX download page](https://mqttx.app/downloads). MQTTX is also available on the Mac App Store; its version may differ.
 
 [![Download on the Mac App Store](../assets/app-store-download.svg)](https://apps.apple.com/us/app/mqttx/id1514074565?mt=12)
 
 When you need to download files to install, it is recommended to download the installation package file in `dmg` format first. You can also download the compressed file of `mac.zip`, which can be used quickly after decompression.
 
-**Note**: However, for different `macOS` system versions, `zip` compression package may not be opened after decompression in the `10.15.2` version system. Please refer to the `dmg` file.
+**System requirement for MQTTX 1.13.2**: macOS 12 or later. Choose the Intel or Apple Silicon package for your Mac.
 
 The macOS users can also install MQTTX using [brew cask](https://formulae.brew.sh/cask/mqttx)
 
@@ -55,11 +63,11 @@ brew install --cask mqttx
 
 - Windows
 
-For Windows users, please download the latest version of the `exe` file. After downloading, you can install it according to the instructions of Setup.
+For Windows users, please download the latest version of the `exe` file for your architecture (64-bit `x64` or 32-bit `ia32`). After downloading, you can install it according to the instructions of Setup.
 
 - Linux
 
-For Linux users, please download the latest version of the `AppImage` file or use the snap file for quick installation.
+For Linux users, please download the latest `AppImage`, `deb`, or `rpm` file for your architecture (`x64` or `arm64`), or install MQTTX from Flathub or the Snap Store.
 
 For installation using `snap` file, you can also execute this command to install or visit Snap Store or Flathub quickly:
 
@@ -67,6 +75,10 @@ For installation using `snap` file, you can also execute this command to install
 <a href='https://flathub.org/apps/details/com.emqx.MQTTX'><img height='56' alt='Download on Flathub' src='https://flathub.org/assets/badges/flathub-badge-en.png'/></a>
 
 ```shell
+# Flathub
+flatpak install flathub com.emqx.MQTTX
+
+# Snap Store (x64 only)
 sudo snap install mqttx
 ```
 
@@ -76,15 +88,15 @@ sudo snap install mqttx
 
 ### MQTT Broker preparation
 
-- If you don't need to deploy MQTT Broker locally, you can use the online public version of [EMQX](https://github.com/emqx/emqx) for quick testing;
+- If you don't need to deploy an MQTT broker locally, you can use the free [public MQTT 5.0 broker](https://www.emqx.com/en/mqtt/public-mqtt5-broker) for quick testing:
 
-  ```shell
-  Broker address: broker.emqx.io
-  Broker TCP port: 1883
-  Broker SSL port: 8883
+  ```text
+  Host: broker.emqx.io
+  TCP port: 1883
+  SSL/TLS port: 8883
   ```
 
-- If you plan to deploy an MQTT Broker running locally, we recommend you to [download EMQX](https://github.com/emqx/emqx/releases) for installation and use. EMQX broker is a fully open source, highly scalable, highly available distributed MQTT messaging broker for IoT, M2M, and Mobile applications that can handle tens of millions of concurrent clients.
+- If you plan to run an MQTT broker locally, we recommend [EMQX](https://www.emqx.com/en/products/emqx), an open-source, cloud-native, distributed MQTT broker for IoT.
 
   Install EMQX by using Docker:
 
@@ -94,91 +106,127 @@ sudo snap install mqttx
 
 ### Quickly establish a connection
 
-When MQTT Broker is ready, click `+` in the left menu bar to enter the main program page. If there is no data on the page, you can also directly click the `new connection` button on the right to configure a new client connection quickly.
+Once your broker is ready, click `+` in the left sidebar or **New Connection** to open the connection form.
+
+When no connections are saved, the welcome page offers three shortcuts:
+
+- **New Connection**: Open the connection form, or press `Cmd/Ctrl + N`.
+- **Try public broker**: Create a connection named `broker.emqx.io` to `broker.emqx.io:1883` and connect immediately.
+- **Import Data**: Import JSON, YAML, CSV, XML, or Excel files. The app reloads after a successful import.
 
 ![mqttx-create](../assets/mqttx-create.png)
 
 ### Client related information
 
-After entering the creation page, it is required to configure or fill in the relevant information for connecting to the client.
+Configure the following fields on the connection form.
 
-1. Broker information
+1. Broker Information
 
-   When configuring the `Broker` information,`Client ID`, `Host`, and `Port` are already filled in by default. You can also modify it based on the actual `Broker` information. Click the refresh button to the right of `Client ID` to quickly generate a new `Client ID`.
+   **Client ID**, **Host**, and **Port** have default values. Set them to match your broker.
 
-   The drop-down box in front of `Host` is used to select the connection protocol, which supports `mqtt: //`, `ws: //`. If an `SSL / TLS` authentication connection is used, it needs to be modified to `mqtts: //`. , `Wss: //`.
+   - **Name**: Enter a connection name, such as `emqx_test`.
+   - **Client ID**: A unique identifier for the connection. Click the refresh button to generate one.
+   - **Host**: Choose `mqtt://` or `ws://`, or `mqtts://` or `wss://` for TLS. The default hostname is the public broker `broker.emqx.io`; replace it with your broker's hostname or IP address when needed.
+     - **Path**: For WebSocket connections, enter the server's endpoint path; the default is `/mqtt`.
+   - **Port**: Use the port configured for the selected protocol. EMQX defaults are listed below; your broker may use different ports.
 
-    **Note**: When the protocol is modified, the connection port needs to be modified.
+     | Protocol | Default EMQX port |
+     | -------- | ----------------- |
+     | mqtt://  | 1883              |
+     | mqtts:// | 8883              |
+     | ws://    | 8083              |
+     | wss://   | 8084              |
 
-![mqttx-brokerinfo](../assets/mqttx-brokerinfo.png)
+   ![mqttx-brokerinfo](../assets/mqttx-brokerinfo.png)
 
-2. User authentication information
+2. User Authentication Information
 
-   If your broker has enabled user authentication, you can fill in the information of `Username` and `Password` in the configuration item.
+   If the broker requires user authentication, enter **Username** and **Password**.
 
-![mqttx-user](../assets/mqttx-user.png)
+   ![mqttx-user](../assets/mqttx-user.png)
 
 3. SSL/TLS
 
-   When you need to enable `SSL/TLS` authentication, you only need to set the `SSL/TLS` configuration item in the configuration as `true`. The two methods,`CA signed self` and `Self signed` are provided.
+   Enable **SSL/TLS** to encrypt the connection between MQTTX and the broker.
 
-   If `Self signed` is selected, certificate configuration can be performed. Click the folder button on the far right to select the certificates you have generated. If it is a one-way connection, you only need to select your `CA File`. If it is a two-way authentication, you also need to select to configure `Client Certificate File` and `Client key file`. When the option of `Strict validate Certificate` is enabled, a more complete certificate verification connection will be enabled. It is generally recommended to enable it when you need to test the production environment.
+   - **SSL/TLS**: Enable or disable TLS; off by default.
+   - **SSL Secure**: Verify the server certificate chain and hostname. Turning it off skips both checks. You can temporarily disable it when testing untrusted certificates in development or a trusted internal network; keep it enabled in production and for external connections.
+   - **CA signed server certificate**: Verify the server using a trusted CA.
+   - **CA or Self-signed certificates**: Supply your own certificates. One-way authentication requires **CA File**; two-way authentication also requires **Client Certificate File** and **Client key file**. Use the folder icon beside each field to select the file.
 
-![mqttx-certs](../assets/mqttx-certs.png)
+   ![mqttx-certs](../assets/mqttx-certs.png)
 
-4. Advanced configuration
+4. Advanced Configuration
 
-   In the advanced configuration, you can configure `Connection Timeout Duration`, `KeepAlive`, `Clean Session`, `Auto Reconnect`, `MQTT Version`, etc.
+   In **Advanced**, set the connection timeout, [Keep Alive](https://www.emqx.com/en/blog/mqtt-keep-alive), Clean Session or Clean Start, automatic reconnection, and MQTT version.
 
 5. MQTT 5.0
 
-   In the advanced configuration, you can select the protocol version of MQTT, including MQTT v3.1.1 and MQTT v5.0; the default is v3.1.1. If you choose v5.0, you can configure `Session Expiry Interval`, `Receive Maximum`, and `Topic Alias Maximu` (optional).
+   **MQTT Version** defaults to `5.0`; `3.1` and `3.1.1` are also available. With MQTT 5.0, you can set optional properties such as `Session Expiry Interval`, `Receive Maximum`, and `Topic Alias Maximum`.
 
-![mqttx-v5](../assets/mqttx-v5.png)
+   ![mqttx-v5](../assets/mqttx-v5.png)
 
 6. Will Message
 
-    Below the advanced configuration, you can configure the Will Message. The values of `Last-Will-QoS` and `Last-Will-Retain` are filled with 0 and `False` by default. When you enter the values of `Last-Will-Topic` and `Last-Will-Payload`, you can complete the configuration of Will Message.
+   In **Last Will and Testament**, configure the message that the broker publishes if the client disconnects unexpectedly.
 
-![mqttx-willmessage](../assets/mqttx-willmessage.png)
+   `Last-Will-QoS` defaults to `0` and `Last-Will-Retain` to `False`. Enter `Last-Will-Topic` and `Last-Will-Payload` to complete the configuration.
 
-After the configuration is complete, click the `Connect` button in the upper right corner to quickly create a connection and connect to MQTT Broker.
+   ![mqttx-willmessage](../assets/mqttx-willmessage.png)
+
+Click **Connect** in the upper right corner to create the connection and connect to the broker.
 
 ### Subscribe and publish MQTT messages
 
 1. Main interface
 
-   After the connection is successful, you can enter the main interface of the connection. Click the fold button next to the connection name at the top to expand and display some basic information of the configuration. It is convenient to quickly modify several commonly used configurations of the connection. You need to disconnect when modifying, and click connect again to take effect. After each successful connection, the panel will automatically fold up. In the disconnected state, you can also click the configuration button on the right to modify more connection configurations.
+   After connecting, expand the panel next to the connection name to view or edit basic settings. Disconnect before changing settings, then reconnect to apply them. The panel collapses after each successful connection. While disconnected, use the configuration button on the right for all connection settings.
 
-![mqttx-main](../assets/mqttx-main.png)
+   ![mqttx-main](../assets/mqttx-main.png)
 
 2. Add subscription
 
-   Click the `New Subscription` button in the lower left corner to quickly add a Topic. Each Topic can be marked with a color, which can be randomly generated or opened by the color selector. The rightmost button at the top of the subscription list can hide the subscription list to show more space on the page. After the addition is complete, click on the subscribed Topic items in the subscription list to achieve message filtering. The message view will only display the message content subscribed to the current topic. Click again to cancel the filter; You can also directly click other subscribed Topic items to view the corresponding message content. By clicking on the topic name, you can quickly copy the current topic information. When you need to send a message to this topic, you can quickly paste it into the topic input box of the message bar to modify it, and you can quickly complete the operation.
+   Click `New Subscription` in the lower left corner and enter a [Topic](https://www.emqx.com/en/blog/advanced-features-of-mqtt-topics). Choose a color or use a randomly generated one. The button at the top right of the subscription list hides the list.
 
-![mqttx-topic](../assets/mqttx-topic.png)
+   Click a subscription to filter messages; click it again to clear the filter, or select another subscription to change the filter. Click the topic name to copy it, then paste it into the publish area's topic field when needed.
 
-   When adding `Topic`, you can set an alias for each Topic. This option is an optional. When the subscription is set and added, the `Topic` in the subscription list will be displayed as an alias, and the mouse over the `Topic` item, the prompt box will also display the original value of the `Topic`. This is very helpful when multiple `Topics` that need to be monitored are too long to distinguish the specific meaning of `Topic`.
+   ![mqttx-topic](../assets/mqttx-topic.png)
 
-![mqttx-topic-alias](../assets/mqttx-topic-alias.png)
+   Optionally, set a topic alias when adding a subscription. The list displays the alias, while hovering shows the original topic. Aliases help distinguish long topic names.
 
-   We open the dialog of the subscription topic, in the Topic input box, enter multiple Topics and use comma (,) to split, click to confirm the success of the subscription, we can see that the subscription list contains multiple Topics. for the use of the client layer alias function can also support the simultaneous setting of multiple Topics, the same use of comma separation (,).
+   ![mqttx-topic-alias](../assets/mqttx-topic-alias.png)
 
-![mqttx-muti-topics](../assets/mqttx-muti-topics.png)
+   To add multiple topics at once, separate them with commas in the subscription dialog. Use commas to separate their aliases too.
 
-   Subscribed Topics support **Edit/Disable/Enable**, right click on the subscribed Topic list item, in the context menu we can quickly choose to edit, disable or enable the operation. When subscribing to too many Topics, sometimes not all the Topic messages you want to receive, in order to avoid subscribing to the same Topic again, the disable function is provided, if you want to receive messages from the Topic again, just enable it again.
+   ![mqttx-multi-topics](../assets/mqttx-muti-topics.png)
 
-![mqttx-edit-topic](../assets/mqttx-edit-topic.png)
+   Right-click a subscription to **Edit**, **Disable**, or **Enable** it. Disable a subscription to stop receiving its messages temporarily; enable it to resume without entering the topic again.
+
+   ![mqttx-edit-topic](../assets/mqttx-edit-topic.png)
+
+   While disconnected, you can delete or disable subscriptions if Clean Session (MQTT 3.x) or Clean Start (MQTT 5.0) is enabled. MQTTX blocks these changes for persistent sessions: Clean Session disabled, or Clean Start disabled with a Session Expiry Interval greater than 0. The broker retains those subscriptions. Adding or editing a subscription still requires a connection.
 
 3. Sending and receiving of messages
 
-   After the `Topic` is successfully subscribed, you can test the sending and receiving of messages. Fill in the `Topic` information you just subscribed to in the lower right corner of the page. You can select the values of `QoS`, `Retain`, input `payload`, and click the send button on the far right to send a message to the `Topic` you just subscribed. After sending successfully, you can immediately receive the message just sent. Note that in the message box, the right column is the sent message, and the left column is the received message. macOS users can use the `command + enter` shortcut to quickly send messages, and other users can use the `control + enter` shortcut to do that.
+   In the publish area, enter a subscribed topic, choose [QoS](https://www.emqx.com/en/blog/introduction-to-mqtt-qos) and `Retain`, enter the payload, and click Send. Sent messages appear on the right and received messages on the left. A message published to a subscribed topic appears in both. Press `Cmd + Enter` on macOS or `Ctrl + Enter` on other systems to publish.
 
-   Through the `payload` option in the message bar, the messages can quickly be converted into multiple formats, such as `Base64`, `Hex`,`JSON` and `Plaintext`.
+   ![mqttx-message](../assets/mqttx-message.png)
 
-![mqttx-message](../assets/mqttx-message.png)
+   Choose `Base64`, `Hex`, `JSON`, `Plaintext`, `CBOR`, or `MsgPack` in the publish area's `payload` selector. Use the format selector above the message list to decode received messages.
 
-So far, the test of an `MQTT` message is completed.
+   > **Note:** CBOR and MsgPack are efficient binary formats that can reduce payload size compared with JSON. Both use JSON for input and output.
+
+   For `Protobuf` and `Avro` encoding and decoding, open **Script > Schema**.
+
+   Use the arrows in the publish area to browse previously published payloads. Right-click a message to copy its payload or topic.
+
+   Each connection saves its own publish area (`Topic`, `QoS`, `Retain`, `Payload`, and format) and publish history. A connection with no saved publish area opens with its most recent sent message. Upgrading copies the previously shared history to each connection. In the topic history drop-down, use an entry's delete icon to remove only that entry.
+
+   So far, the testing of an `MQTT` message is completed.
+
+### Batch messages
+
+From v1.14.0, MQTTX can send several messages on one topic as a single MQTT packet; this requires MQTT broker support. Turn on **Enable Batch publishing** in **Settings > Advanced**, then check **Batch** in the publish bar and enter one message per line. See [Batch messages](./desktop/en/use-desktop/pub-sub.md#batch-messages) for details.
 
 ### MQTT 5
 
@@ -192,9 +240,13 @@ So far, the test of an `MQTT` message is completed.
 
 ![mqttx-user-properties-publish](../assets/mqttx-user-properties-publish.png)
 
+    For MQTT 5.0 connections, you can also add user properties in the new or edit subscription dialog. They are sent with the SUBSCRIBE packet, for example the `stream-offset` property used by EMQX MQTT Streams. Click the icon next to a subscription in the list to view its user properties.
+
 2. Request Response
 
     Click the Meta button, enter a Response Topic: /ack/1 in the input box, enter a comparison data: light, and subscribe to a /ack/1 in the currently connected client.
+
+    MQTTX can also show the response information that the broker returns. In the advanced settings of an MQTT 5.0 connection, turn on `Request Response Info`. When the broker returns Response Information in CONNACK, the connection information area at the top of the connection page shows `Response Information` (the Response Information value) with a copy button, and it stays visible while the connection settings are collapsed. If the value is too long, click it to view the full content. Nothing is shown for MQTT 3.x connections or after the connection is disconnected.
 
 ![mqttx-response-topic](../assets/mqttx-response-topic.png)
 
@@ -204,7 +256,11 @@ So far, the test of an `MQTT` message is completed.
 
 ![mqttx-content-type](../assets/mqttx-content-type.png)
 
-4. Subscription identifier and subscription options
+4. SCRAM enhanced authentication
+
+    If your broker has SCRAM authentication enabled, select `SCRAM-SHA-1`, `SCRAM-SHA-256`, or `SCRAM-SHA-512` from the `Authentication Method` dropdown in the connection settings, then connect with your username and password.
+
+5. Subscription identifier and subscription options
 
 We open the pop-up box for the Subscription topic. Below, you can set the Subscription Identifier and the subscription options containing No Local, Retain as Published, and Retain Handling. The user can specify a numeric subscription identifier in the subscription message and return this identifier when the message is distributed. Clients can establish a mapping of subscription identifiers to message handlers to direct messages to the corresponding message handler via the subscription identifier when a PUBLISH message is received and can configure these subscription options to change the server's behavior.
 
@@ -212,40 +268,65 @@ We open the pop-up box for the Subscription topic. Below, you can set the Subscr
 
 ### Setting
 
-Click the settings button at the bottom of the left menu bar, or use the shortcut. macOS users can use the `command +,` shortcut, and other users can use the `control +,` shortcut to jump to the settings page. Currently, language selection is supported, whether to automatically check for updates, Set to sync OS theme, or manually select a theme is enabled, and also data backup and recovery functions in advanced settings.
+Click the settings button at the bottom of the left menu bar, or use the shortcut. macOS users can use the `command +,` shortcut, and other users can use the `control +,` shortcut to jump to the settings page. The settings page has the following sections:
+
+- **General**: language, auto check update, auto resubscribe, multi topics subscribe, max reconnect times, and max payload display size.
+- **Appearance**: sync with OS theme, theme (Light, Dark, or Night), and JSON highlighting.
+- **Extensions**: one-click installation of MQTTX CLI.
+- **Advanced**: log level, data recovery and backup, clear history data, ignore QoS 0 messages, GZIP message decompression, topic whitespace detection, GPU acceleration, and Batch settings.
+- **MQTTX Agent**: enable the agent, configure the model provider, reasoning strength, default permission mode, maximum steps per reply, and MCP servers. See [MQTTX Agent](./desktop/en/use-desktop/agent.md).
 
 ![mqttx-theme](../assets/mqttx-theme.png)
+
+**GZIP message decompression**
+
+The `Decompress GZIP messages` switch in the Advanced section decompresses received GZIP messages and is off by default. A received message that starts with the gzip magic number `1f 8b` is decompressed first, then decoded with the selected payload format or Schema; messages that are not gzipped are left unchanged. A message that cannot be decompressed is marked with an error and keeps its original content. Decompressed messages show a `GZIP` badge next to their QoS value (hover it to see `Automatically decompressed from GZIP`), and the badge is stored with the message, so history messages keep it after you turn the switch off or restart MQTTX.
 
 #### Data management
 
 The advanced settings include data backup and recovery functions. Users can choose two import and export ways: the upper right menu on the connection page or the advanced bar on the settings page.
 
-On the settings page, you can click the data backup and recovery buttons in the advanced functions at the bottom. When selecting data backup, all connection data will be exported, including all received and sent messages. When selecting data recovery, after choosing the path of the imported file, the data can be recovered after confirmation. The file format supports `JSON`, `XML`, `CSV` and `Excel`.
+On the settings page, you can click the data backup and recovery buttons in the advanced functions at the bottom. When selecting data backup, all connection data will be exported, including all received and sent messages. When selecting data recovery, after choosing the path of the imported file, the data can be recovered after confirmation. The file format supports `JSON`, `XML`, `CSV`, `Excel`, and `YAML`.
+
+Backing up to `JSON` also keeps connection groups: nested and empty groups, their order, and the group each connection belongs to, and a single-connection JSON export includes its parent groups. The other formats keep their existing connection or message layout without groups. Older connection-only backups can still be imported and are placed at the root level, importing an existing ID updates that entity, and a file with conflicting IDs, missing group references, or a cyclic group hierarchy is rolled back as a whole.
+
+Connections remain disconnected after recovery. See [Advanced settings](https://mqttx.app/docs/advanced#backup-and-restore) for JSON compatibility and import conflict rules.
 
 ![mqttx-advance](../assets/mqttx-advance.png)
 
+### MQTTX Agent
+
+MQTTX Agent is an AI assistant built into the desktop app. You describe what you need in plain language and it operates MQTTX through tools: it creates and connects connections, subscribes and publishes, reads messages, builds the Topic Tree and dashboards, writes scripts and schemas, calls your MCP servers, and changes app settings.
+
+Type `/` and choose **Zero EMQX** to create a free temporary test broker and save its TLS connection. Ask the Agent to connect in a separate step. The broker expires according to its returned lifetime and is not for production.
+
+To turn it on, open **Settings → MQTTX Agent**, enable **Enable MQTTX Agent**, and fill in the **API Host**, **API Key**, and **Model** of your provider. Open the agent full screen with the star button in the left bar, or as a floating window with `Cmd/Ctrl + J` or the **MQTTX Agent** button at the top right of a connection or script page.
+
+The default **Ask before actions** mode lets reads run automatically and asks for approval before creating, connecting, subscribing, publishing, deleting, or calling MCP tools. **Auto** skips these prompts, but script tests always require approval; change the default in **Settings → MQTTX Agent → Default permission mode**.
+
+Your conversations and tool results are sent to the model provider you configure, so avoid entering secrets in the chat. See [MQTTX Agent](./desktop/en/use-desktop/agent.md) for setup, attachments, Skills, MCP, conversation history, and limitations.
+
 ### Script
 
-Since the v1.4.2 version, MQTTX added a script editing function. In this function, users can write custom scripts (JavaScript) to perform custom conversions on sent and received `Payload`. With the timing sending function, realize the automated test function for the simulation data report.
-
-> Note: This feature is a test feature in the beta stage
+MQTTX provides a script editing function. Users can write custom functions (JavaScript) to transform sent and received `Payload`, and custom Schemas (`Protobuf` or `Avro`) to encode and decode them. Combined with timed messages, this enables automated testing with simulated data.
 
 Click the `script` button in the menu bar on the left to enter the script editing page. In this page, users can write JavaScript code in the code editor at the top. There is only one `execute` API globally. The user needs write a script function that receives a `value` parameter, which is `Payload`, and the function can be customized to modify the `value`, and finally, the function can be executed by passing it as a parameter to the `execute` custom-written functions.
 
 There is also an `input` and `output` box below. You can enter the expected input value. Click the `test` button on the right to view the execution result in the `output` box. The format of the input value includes `JSON` With `Plaintext`, it is convenient for users to debug custom-written script functions in advance. After completing the test, you can click the `Save` button in the upper right corner and enter the name of the script to save the script. After saving, you can go to the connection page for use. The saved script can also be edited and deleted.
 
-In the connection page, click the drop-down menu in the upper right corner, select `Use script`. In the pop-up window, select the pre-saved script you need to use, and then select the script to be applied, including Published, Received, and All. After the selection is completed, select the data format to be sent or received according to the data type, and use the message sending and receiving normally. At this time, if the expected effect is seen, a script function is completed. If the user needs to cancel the script, you can click the red `Stop script` button in the top status bar to stop using the script.
+In the connection page, click the drop-down menu in the upper right corner, select `Run Script`. In the pop-up window, select the pre-saved script you need to use, and then select the script to be applied, including Published, Received, and All. After the selection is completed, select the data format to be sent or received according to the data type, and use the message sending and receiving normally. At this time, if the expected effect is seen, a script function is completed. If the user needs to cancel the script, you can click the red `Stop script` button in the top status bar to stop using the script.
 
 This function is scalable and flexible and requires users to cooperate with actual needs to use it.
 
 ![mqttx-script](../assets/mqttx-script.png)
 
-The script usage examples can be viewed in the [/docs/script-example](https://github.com/emqx/MQTTX/tree/main/docs/script-example) folder. Currently, two built-in scripts are provided, timestamp conversion and temperature and humidity data simulation. If you have a better and more practical script in your use, you can submit your code here, so that more people can use it.
+Script examples are in the [scripts-example](https://github.com/emqx/MQTTX/tree/main/scripts-example) folder, including custom functions, Schemas, and IoT data scenarios. If you have a better and more practical script, you can submit your code there, so that more people can use it.
 
 ### Log
 
-After v1.5.0, MQTTX has introduced a logging function to facilitate users to debug connections and report errors. In a production environment, the log system displays 3 levels of information:
+MQTTX includes a logging function to help users debug connections and report errors. The log system has 4 levels, and you can choose the level in the Advanced section of the settings page:
 
+- DEBUG provides detailed debugging information, including MQTT.js packet details
 - INFO is used to prompt user operation information
 - WARN generates a warning of unsafe/potential risks
 - ERROR produces a failed error
@@ -256,15 +337,27 @@ By default, logs will be written to the log file:
 - macOS: `~/Library/Application Support/MQTTX/logs/log`
 - Windows: `%USERPROFILE%\AppData\Roaming\MQTTX\logs\log`
 
-Every time MQTTX is closed, the current log file will be renamed to timestamp `[YY]-[MM]-[DD]T[hh]-[mm]-[ss].log` format.
+Every time MQTTX is closed, the current log file is renamed with a UTC timestamp in the `YYYY-MM-DDThh-mm-ss.log` format.
 
 ![mqttx-log](../assets/mqttx-log.png)
+
+### Viewer
+
+The Viewer in the left menu bar provides MQTT data visualization:
+
+- **Topic Tree** (Beta): shows received topics and messages as a hierarchy, with search, a graphical view, and syncing of historical messages from a connection. Drag the divider to resize the details panel; its width is remembered. The Sub-Topics area shows direct children with their count and depth. See [Topic Tree](https://mqttx.app/docs/advanced#topic-tree-beta) for display limits.
+- **Dashboard**: displays values from live messages with Big Number, Line, or Gauge widgets. Choose a connection, topic pattern, and payload field for each widget, then drag and resize it to arrange the dashboard. Select a time range to view historical data. See [Dashboard](https://mqttx.app/docs/advanced#dashboard) for configuration and history limits.
+- **Traffic Monitor**: charts the broker's sent and received traffic from the `$SYS` system topics. Opening it from the connection page subscribes to `$SYS/#` automatically.
+
+    > By default, EMQX only allows clients on localhost to subscribe to `$SYS` topics. To access them remotely, adjust the broker's ACL rules.
+
+- **Payload Inspector**: examines the messages of one topic. Diff View compares each message with the previous one, and JSON Tree shows JSON payloads as a searchable tree that can also be visualized as a graph.
 
 ### Others
 
 1. Connection operation
 
-   By clicking the action bar button at the top, you can quickly disconnect, delete the current connection, import and export of current data, timed message and bytes statistics etc.
+   By clicking the action bar button at the top, you can quickly disconnect, delete the current connection, import and export current data, set timed messages, and more. Right-click a connection in the connection list to duplicate it, open it in a new window, or copy its Host or Broker address.
 
 ![mqttx-connection](../assets/mqttx-connection.png)
 
@@ -274,7 +367,7 @@ You can filter out all messages, received messages, and published messages throu
 
 Click the action bar button at the top, select the `Search`  item, or use the shortcut key. macOS users can use the command + f shortcut, and Other users can use the control + f shortcut to open the `Topic` search function. The fuzzy query of topics and payload is supported.
 
-Click on the action bar button at the top and select the `Clear History` item. You can quickly clear the messages sent and received by the current connection.
+Click the `Clear History` button in the toolbar at the top of the connection page. A confirmation dialog names the connection, and the messages are cleared only after you confirm.
 
 ![mqttx-search](../assets/mqttx-search.png)
 
@@ -286,7 +379,7 @@ Click on the action bar button at the top and select the `Clear History` item. Y
 
 4. Max reconnection times
 
-    Below the automatic check update is a setting for the maximum number of reconnections, which can be set as an integer. When the 'broker' is disconnected or the connection is unavailable, the connection will be completely disconnected if the number of reconnections exceeds this setting value.
+    The General section of the settings page includes a setting for the maximum number of reconnections, which can be set as an integer. When the broker is disconnected or the connection is unavailable, the connection will be completely disconnected if the number of reconnections exceeds this setting value.
 
 5. Multi-window
 
@@ -296,54 +389,39 @@ Click on the action bar button at the top and select the `Clear History` item. Y
 
 ![mqttx-muti-window](../assets/mqttx-muti-window.png)
 
-6. Bytes statistics
-
-    You can click on the `Bytes statistics` item in the drop-down menu in the upper right corner. MQTTX will automatically subscribe to the system topic and can display the simple `Bytes statistics` chart, version, and uptime of the MQTT Broker on the page.
-
-    > only MQTT clients on localhost can subscribe to the $ SYS topic by default. Please refer to the build-in ACL to modify the ACL rules for publishing and subscription.
-
-![mqttx-bytes](../assets/mqttx-bytes.png)
-
-7. Timed message
+6. Timed message
 
     In the drop-down menu in the upper right corner, you can click the `Timed message` item to set the sending frequency in seconds. After the setting is completed, manually send a message, and the message will be automatically sent according to the set sending frequency.
 
 ![mqttx-timed-message](../assets/mqttx-timed-message.png)
 
-8. Auto scroll
-
-   The settings have added new control for automatic scrolling of the message list when receiving and publishing messages. You can turn on the Auto Scroll feature on the settings page. Turning off the auto-scroll feature can improve performance when sending and receiving messages in part.
-
-![mqttx-autoscroll](../assets/mqttx-autoscroll.png)
-
 ## Development Guide
 
-When developing, you need to have `Node`, `Git` environment in the local machine, and know about `npm`,`Vue.js`, `Electron`,`TypeScript` and other related knowledge.
+Use Git, Yarn, and Node.js 22, matching [`.nvmrc`](../.nvmrc). Familiarity with Vue.js, Electron, and TypeScript is recommended. The commands below use [nvm](https://github.com/nvm-sh/nvm); use your version manager to select the same Node.js version if needed. For contributions, fork the repository first and clone your fork.
 
 ```shell
-# Fork & Clone project
-git clone git@github.com:${name}/MQTTX.git
+# Clone the repository
+git clone https://github.com/emqx/MQTTX.git
 
 # Install dependencies
 cd MQTTX
+nvm use
 yarn install
 
-# Compile and hot reload for development
+# Run the app in development mode with hot reload
 yarn run electron:serve
 
-# Compile and compress to build a production version
+# Build installers for Windows, Linux, and macOS
 yarn run electron:build
 ```
 
-After the building is successful, the corresponding installation file for the successful building will appear in the `dist_electron` directory.
+Installers are written to the `dist_electron` directory. To build for a single platform, run one of the following:
 
-If you only need to build the installation package of the specified system, please modify the command line statement corresponding to `electron: build` in `package.json`:
-
-macOS: `vue-cli-service electron:build --mac`
-
-Windows: `vue-cli-service electron:build --win`
-
-Linux: `vue-cli-service electron:build --linux`
+```shell
+yarn run electron:build-win
+yarn run electron:build-linux
+yarn run electron:build-mac
+```
 
 ## FAQ
 
@@ -375,8 +453,8 @@ Yes. Fully open source. See the [LICENSE](https://github.com/emqx/MQTTX/blob/mai
 
 You can reach the EMQ community and developers via the following channels:
 
+- [GitHub Discussions](https://github.com/emqx/MQTTX/discussions)
+- [Discord](https://discord.gg/xYGf3fQnES)
 - [EMQX Slack](https://slack-invite.emqx.io/)
-- [Twitter](https://twitter.com/EMQTech)
-- [Forum](https://groups.google.com/d/forum/emqtt)
-- [Blog](https://emqx.medium.com/)
-- [Reddit](https://www.reddit.com/r/emqx/)
+- [X](https://x.com/EMQTech)
+- [Blog](https://www.emqx.com/en/blog)

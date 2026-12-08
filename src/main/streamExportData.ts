@@ -7,6 +7,7 @@ import ExcelConvert from 'xlsx'
 import { replaceSpecialDataTypes } from '@/utils/importExportTypes'
 import { JSONStreamWriter } from '@/utils/jsonStreamWriter'
 import useServices from '@/database/useServices'
+import { CollectionBackup } from '@/utils/connectionBackup'
 
 type ExportFormat = 'JSON' | 'YAML' | 'XML' | 'CSV' | 'Excel'
 
@@ -19,30 +20,33 @@ interface StreamExportOptions {
 
 export class StreamDataExporter {
   private win: BrowserWindow
-  private filePath: string = ''
+  private filePath = ''
   private fileDescriptor: number | null = null
-  private totalConnections = 0
-  private processedConnections = 0
+  private totalMessages = 0
+  private processedMessages = 0
 
   constructor(win: BrowserWindow) {
     this.win = win
   }
 
-  private async streamMessages(connectionId: string): Promise<MessageModel[]> {
+  private async streamMessages(connectionId: string, onProgress?: (progress: number) => void): Promise<MessageModel[]> {
     const { messageService } = useServices()
     const messages: MessageModel[] = []
     const messageGenerator = messageService.streamMessagesForExport(connectionId)
 
     for await (const messageBatch of messageGenerator) {
       messages.push(...messageBatch)
+      this.updateProgress(messageBatch.length, onProgress)
     }
 
     return messages
   }
 
-  private updateProgress(onProgress?: (progress: number) => void): void {
-    const progress = (this.processedConnections / this.totalConnections) * 100
-    onProgress?.(progress / 100)
+  private updateProgress(batchSize: number, onProgress?: (progress: number) => void): void {
+    this.processedMessages += batchSize
+    if (this.totalMessages > 0) {
+      onProgress?.(this.processedMessages / this.totalMessages)
+    }
   }
 
   public async export(options: StreamExportOptions): Promise<void> {
@@ -74,22 +78,24 @@ export class StreamDataExporter {
       this.filePath = result.filePath
 
       // Get connections for export (without messages)
-      const { connectionService } = useServices()
+      const { connectionService, collectionService } = useServices()
       const connections = await connectionService.getConnectionsForExport(connectionId)
+      const collections = format === 'JSON' ? await collectionService.getCollectionsForExport(connectionId) : []
 
-      if (connections.length === 0) {
+      if (connections.length === 0 && collections.length === 0) {
         this.win.webContents.send('exportError', 'No data to export')
         return
       }
 
-      this.totalConnections = connections.length
-      this.processedConnections = 0
+      const { messageService } = useServices()
+      this.totalMessages = await messageService.countByConnectionIds(connections.map((conn) => conn.id!))
+      this.processedMessages = 0
       onProgress?.(0)
 
       // Handle different formats
       switch (format) {
         case 'JSON':
-          await this.exportJSON(connections, onProgress)
+          await this.exportJSON(connections, collections, onProgress)
           break
         case 'YAML':
           await this.exportYAML(connections, onProgress)
@@ -115,19 +121,28 @@ export class StreamDataExporter {
     }
   }
 
-  private async exportJSON(connections: ConnectionModel[], onProgress?: (progress: number) => void): Promise<void> {
+  private async exportJSON(
+    connections: ConnectionModel[],
+    collections: CollectionBackup[],
+    onProgress?: (progress: number) => void,
+  ): Promise<void> {
     const writer = new JSONStreamWriter(this.filePath)
     const { messageService } = useServices()
 
     try {
+      for (const collection of collections) writer.writeObject(collection)
       for (const connection of connections) {
         const messageGenerator = messageService.streamMessagesForExport(connection.id!)
         const { messages: _, ...connectionWithoutMessages } = connection
 
-        await writer.writeObjectWithStreamingArray(connectionWithoutMessages, 'messages', messageGenerator, 2)
-
-        this.processedConnections++
-        this.updateProgress(onProgress)
+        const trackProgress = (batchSize: number) => this.updateProgress(batchSize, onProgress)
+        async function* tracked() {
+          for await (const batch of messageGenerator) {
+            yield batch
+            trackProgress(batch.length)
+          }
+        }
+        await writer.writeObjectWithStreamingArray(connectionWithoutMessages, 'messages', tracked(), 2)
       }
     } finally {
       writer.close()
@@ -138,11 +153,8 @@ export class StreamDataExporter {
     const connectionsWithMessages: ConnectionModel[] = []
 
     for (const connection of connections) {
-      const messages = await this.streamMessages(connection.id!)
+      const messages = await this.streamMessages(connection.id!, onProgress)
       connectionsWithMessages.push({ ...connection, messages })
-
-      this.processedConnections++
-      this.updateProgress(onProgress)
     }
 
     const yamlContent = YAML.dump(connectionsWithMessages)
@@ -154,7 +166,7 @@ export class StreamDataExporter {
     fs.writeSync(this.fileDescriptor, '<?xml version="1.0" encoding="utf-8"?>\n<root>\n')
 
     for (const connection of connections) {
-      const messages = await this.streamMessages(connection.id!)
+      const messages = await this.streamMessages(connection.id!, onProgress)
       const connectionWithMessages = { ...connection, messages }
       const jsonContent = replaceSpecialDataTypes(JSON.stringify(connectionWithMessages))
       let xmlContent = XMLConvert.json2xml(jsonContent, { compact: true, ignoreComment: true, spaces: 2 })
@@ -163,62 +175,111 @@ export class StreamDataExporter {
       fs.writeSync(this.fileDescriptor, '<oneConnection>\n')
       fs.writeSync(this.fileDescriptor, xmlContent)
       fs.writeSync(this.fileDescriptor, '\n</oneConnection>\n')
-
-      this.processedConnections++
-      this.updateProgress(onProgress)
     }
 
     fs.writeSync(this.fileDescriptor, '</root>')
   }
 
   private async exportCSV(connections: ConnectionModel[], onProgress?: (progress: number) => void): Promise<void> {
-    const flattenedData: any[] = []
+    const { messageService } = useServices()
+    this.fileDescriptor = fs.openSync(this.filePath, 'w')
+
+    // Define CSV headers
+    const headers = [
+      'client_id',
+      'connection_name',
+      'topic',
+      'payload',
+      'qos',
+      'retain',
+      'direction',
+      'createAt',
+      'payload_format_indicator',
+      'message_expiry_interval',
+      'topic_alias',
+      'response_topic',
+      'correlation_data',
+      'subscription_identifier',
+      'content_type',
+      'user_properties',
+    ]
+    fs.writeSync(this.fileDescriptor, headers.join(',') + '\n')
 
     for (const connection of connections) {
-      const messages = await this.streamMessages(connection.id!)
+      const messageGenerator = messageService.streamMessagesForExport(connection.id!)
 
-      // Flatten connection data with messages
-      const flatConnection = {
-        ...connection,
-        messages: JSON.stringify(messages),
-        subscriptions: JSON.stringify(connection.subscriptions),
-        will: JSON.stringify(connection.will),
-        properties: JSON.stringify(connection.properties),
+      for await (const messageBatch of messageGenerator) {
+        const rows = messageBatch.map((msg) => {
+          const props = msg.properties || {}
+
+          return {
+            client_id: connection.clientId,
+            connection_name: connection.name,
+            topic: msg.topic,
+            payload: msg.payload, // payload is string in MessageModel
+            qos: msg.qos,
+            retain: msg.retain,
+            direction: msg.out ? 'publish' : 'received',
+            createAt: msg.createAt,
+            payload_format_indicator: props.payloadFormatIndicator,
+            message_expiry_interval: props.messageExpiryInterval,
+            topic_alias: props.topicAlias,
+            response_topic: props.responseTopic,
+            correlation_data: props.correlationData,
+            subscription_identifier: props.subscriptionIdentifier,
+            content_type: props.contentType,
+            user_properties: props.userProperties ? JSON.stringify(props.userProperties) : '',
+          }
+        })
+
+        // Convert batch to CSV string without header
+        if (rows.length > 0) {
+          const csvChunk = CSVConvert(rows, { header: false, fields: headers })
+          fs.writeSync(this.fileDescriptor, csvChunk + '\n')
+        }
+        this.updateProgress(messageBatch.length, onProgress)
       }
-
-      flattenedData.push(flatConnection)
-
-      this.processedConnections++
-      this.updateProgress(onProgress)
     }
-
-    const csvContent = CSVConvert(flattenedData).replace(/"(\d+\.(\d+)?0)"/g, '="$1"')
-    fs.writeFileSync(this.filePath, csvContent)
   }
 
   private async exportExcel(connections: ConnectionModel[], onProgress?: (progress: number) => void): Promise<void> {
     const workbook = ExcelConvert.utils.book_new()
+    const { messageService } = useServices()
 
     for (let i = 0; i < connections.length; i++) {
       const connection = connections[i]
+      const flattenedRows: any[] = []
 
-      const messages = await this.streamMessages(connection.id!)
-      const connectionWithMessages = { ...connection, messages }
-      const worksheet = ExcelConvert.utils.json_to_sheet([connectionWithMessages])
+      const messageGenerator = messageService.streamMessagesForExport(connection.id!)
 
-      // Format nested objects as strings
-      Object.keys(worksheet).forEach((cell) => {
-        if (worksheet[cell].t === undefined && cell !== '!ref') {
-          const stringValue = JSON.stringify(worksheet[cell])
-          worksheet[cell] = { t: 's', v: stringValue }
-        }
-      })
+      for await (const messageBatch of messageGenerator) {
+        const rows = messageBatch.map((msg) => {
+          const props = msg.properties || {}
+          return {
+            client_id: connection.clientId,
+            topic: msg.topic,
+            payload: msg.payload,
+            qos: msg.qos,
+            retain: msg.retain,
+            direction: msg.out ? 'publish' : 'received',
+            createAt: msg.createAt,
+            payload_format_indicator: props.payloadFormatIndicator,
+            message_expiry_interval: props.messageExpiryInterval,
+            topic_alias: props.topicAlias,
+            response_topic: props.responseTopic,
+            correlation_data: props.correlationData,
+            subscription_identifier: props.subscriptionIdentifier,
+            content_type: props.contentType,
+            user_properties: props.userProperties ? JSON.stringify(props.userProperties) : '',
+          }
+        })
+        flattenedRows.push(...rows)
+        this.updateProgress(messageBatch.length, onProgress)
+      }
 
+      const worksheet = ExcelConvert.utils.json_to_sheet(flattenedRows)
       const sheetName = `Connection_${i + 1}`
       ExcelConvert.utils.book_append_sheet(workbook, worksheet, sheetName)
-
-      this.processedConnections++
-      this.updateProgress(onProgress)
     }
 
     ExcelConvert.writeFile(workbook, this.filePath)
@@ -233,8 +294,8 @@ export class StreamDataExporter {
       }
       this.fileDescriptor = null
     }
-    this.processedConnections = 0
-    this.totalConnections = 0
+    this.processedMessages = 0
+    this.totalMessages = 0
   }
 }
 

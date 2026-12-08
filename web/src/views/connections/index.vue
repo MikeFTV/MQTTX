@@ -1,16 +1,36 @@
 <template>
   <div class="connections">
-    <div class="left-list">
-      <h1 class="titlebar">{{ $t('connections.connections') }}</h1>
-      <ConnectionsList :data="records" :connectionId="connectionId" @delete="onDelete" />
-    </div>
+    <transition name="slide">
+      <div v-show="showConnectionList" class="left-list">
+        <div class="left-list-topbar">
+          <h1 class="titlebar">{{ $t('connections.connections') }}</h1>
+          <div class="left-list-tailbar">
+            <el-tooltip
+              placement="bottom"
+              :effect="theme !== 'light' ? 'light' : 'dark'"
+              :open-delay="500"
+              :content="$t('connections.hideConnections')"
+            >
+              <a
+                href="javascript:;"
+                class="hide-connections-button"
+                @click="toggleShowConnectionList({ showConnectionList: false })"
+              >
+                <i class="iconfont icon-hide-connections"></i>
+              </a>
+            </el-tooltip>
+          </div>
+        </div>
+        <ConnectionsList :data="records" :connectionId="connectionId" @delete="onDelete" />
+      </div>
+    </transition>
 
-    <div class="connections-view">
+    <div :class="['connections-view', { 'is-list-hidden': !showConnectionList }]">
       <EmptyPage
         v-if="isEmpty && !oper"
-        name="connections"
         :btn-title="$t('connections.newConnections')"
         :click-method="toCreateConnection"
+        @quick-connect="quickConnect"
       />
       <template v-else>
         <ConnectionForm v-if="oper" ref="connectionForm" :oper="oper" @connect="onConnect" @refresh="loadData" />
@@ -28,8 +48,8 @@
 
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
-import { Action } from 'vuex-class'
-import { loadConnections, loadConnection } from '@/utils/api/connection'
+import { Action, Getter } from 'vuex-class'
+import { loadConnections, loadConnection, createConnection } from '@/utils/api/connection'
 import EmptyPage from '@/components/EmptyPage.vue'
 import ConnectionsList from './ConnectionsList.vue'
 import ConnectionsDetail from './ConnectionsDetail.vue'
@@ -49,6 +69,12 @@ export default class Connections extends Vue {
   @Action('CHANGE_ALL_CONNECTIONS') private changeAllConnections!: (payload: {
     allConnections: ConnectionModel[] | []
   }) => void
+  @Action('TOGGLE_SHOW_CONNECTION_LIST') private toggleShowConnectionList!: (payload: {
+    showConnectionList: boolean
+  }) => void
+
+  @Getter('currentTheme') private theme!: Theme
+  @Getter('showConnectionList') private showConnectionList!: boolean
 
   private isEmpty: boolean = false
   private records: ConnectionModel[] | [] = []
@@ -102,6 +128,18 @@ export default class Connections extends Vue {
     this.$router.push({ path: '/recent_connections/0?oper=create' })
   }
 
+  private quickConnect() {
+    const record = getDefaultRecord()
+    const res = createConnection({ ...record, name: record.host })
+    if (!res?.id) {
+      this.$message.error(this.$tc('common.createfailed'))
+      return
+    }
+    this.changeActiveConnection({ id: res.id, client: {}, messages: [] } as Client)
+    this.$router.push(`/recent_connections/${res.id}`)
+    this.onConnect()
+  }
+
   private onConnect() {
     this.loadData()
     setTimeout(() => {
@@ -122,9 +160,71 @@ export default class Connections extends Vue {
 </script>
 
 <style lang="scss">
+@import '~@/assets/scss/mixins.scss';
+
+$collapse-ease: cubic-bezier(0.4, 0, 0.2, 1);
+$collapse-duration: 0.3s;
+
 .connections {
+  .left-list-topbar {
+    @include flex-space-between;
+    min-height: 10px;
+    height: 59px;
+  }
   .titlebar {
     padding: 16px;
+  }
+  .left-list-tailbar {
+    display: flex;
+    align-items: center;
+    margin-right: 16px;
+    .hide-connections-button {
+      color: var(--color-text-title);
+      .icon-hide-connections {
+        font-size: 20px;
+        color: var(--color-text-title);
+        &:hover {
+          color: var(--color-text-title);
+        }
+      }
+    }
+  }
+  .connections-view {
+    .right-topbar {
+      transition: left $collapse-duration $collapse-ease;
+    }
+    .connections-detail-main {
+      transition: margin-left $collapse-duration $collapse-ease, padding-top 0.3s;
+    }
+    .connections-detail-main .connections-body .filter-bar {
+      transition: left $collapse-duration $collapse-ease;
+    }
+    .connections-footer {
+      transition: margin-left $collapse-duration $collapse-ease;
+    }
+    .left-panel > div {
+      transition: left $collapse-duration $collapse-ease;
+    }
+  }
+  .connections-view.is-list-hidden {
+    .right-topbar,
+    .connections-detail-main .connections-body .filter-bar,
+    .left-panel > div {
+      left: 76px;
+    }
+    .right-content {
+      margin-left: 76px;
+    }
+    @media (min-width: 1920px) {
+      .right-topbar,
+      .connections-detail-main .connections-body .filter-bar,
+      .left-panel > div {
+        left: 116px;
+      }
+      .right-content {
+        margin-left: 116px;
+      }
+    }
   }
 }
 .left-list {
@@ -149,5 +249,14 @@ export default class Connections extends Vue {
     left: 40%;
     color: var(--color-text-light);
   }
+}
+.slide-enter-active,
+.slide-leave-active {
+  transition: transform $collapse-duration $collapse-ease, opacity $collapse-duration $collapse-ease;
+}
+.slide-enter,
+.slide-leave-to {
+  transform: translateX(-100%);
+  opacity: 0;
 }
 </style>

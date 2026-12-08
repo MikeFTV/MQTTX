@@ -1,9 +1,8 @@
 <template>
-  <div class="dashboards">
+  <div class="dashboards" :class="{ 'is-resizing': resizing }">
     <transition name="slide">
-      <div v-show="showDashboardsList" class="dashboards-left-panel">
+      <div v-show="showDashboardsList" class="dashboards-left-panel" :style="{ width: `${listWidth}px` }">
         <dashboards-list
-          ref="dashboardsList"
           :dashboards="dashboards"
           :selected-id="selectedDashboardId"
           @toggle-list="showDashboardsList = $event"
@@ -15,10 +14,17 @@
         />
       </div>
     </transition>
+    <div
+      v-show="showDashboardsList"
+      class="dashboards-list-resizer"
+      :style="{ left: `${listOffset}px` }"
+      @mousedown.prevent="startResize"
+    ></div>
 
     <DashboardHeader
       ref="header"
       :show-dashboards-list="showDashboardsList"
+      :list-offset="listOffset"
       :selected-dashboard-id="selectedDashboardId"
       :dashboards="dashboards"
       :selected-dashboard="selectedDashboard"
@@ -30,7 +36,6 @@
       @dashboard-selected="onDashboardSelected"
       @add-visualization="toAddVisualization"
       @time-range-select="onTimeRangeSelect"
-      @create-dashboard="saveDashboard"
       @save-dashboard="saveDashboard"
       @cancel-add="cancelAdd"
     />
@@ -38,6 +43,7 @@
     <DashboardContent
       :loading-state="loadingState"
       :show-dashboards-list="showDashboardsList"
+      :list-offset="listOffset"
       :selected-dashboard-id="selectedDashboardId"
       :dashboard-widgets="dashboardWidgets"
       :time-range="timeRange"
@@ -56,6 +62,27 @@
       @create-widget="createWidget"
       @cancel-add="cancelAdd"
     />
+
+    <my-dialog
+      :title="$t('viewer.createDashboard')"
+      :visible.sync="showCreateDialog"
+      width="420px"
+      class="create-dashboard-dialog"
+      :btn-disabled="!newDashboard.name.trim()"
+      @open="focusNewDashboardName"
+      @confirm="createDashboard"
+      @keyupEnter="createDashboard"
+      @close="newDashboard = { name: '', description: '' }"
+    >
+      <el-form label-position="top" size="small" :model="newDashboard" @submit.native.prevent>
+        <el-form-item :label="$t('connections.name')" required>
+          <el-input ref="newDashboardName" v-model="newDashboard.name" />
+        </el-form-item>
+        <el-form-item :label="$t('viewer.description')">
+          <el-input v-model="newDashboard.description" type="textarea" :rows="3" resize="none" />
+        </el-form-item>
+      </el-form>
+    </my-dialog>
   </div>
 </template>
 
@@ -64,24 +91,51 @@ import { Component, Vue } from 'vue-property-decorator'
 import DashboardsList from './DashboardsList.vue'
 import DashboardHeader from './DashboardHeader.vue'
 import DashboardContent from './DashboardContent.vue'
+import MyDialog from '@/components/MyDialog.vue'
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
+import { globalEventBus } from '@/utils/globalEventBus'
+import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
+import { trackDrag } from '@/utils/trackDrag'
+
+// The list card sits this far from the edge of the dashboard area, which is
+// also the gap between the card and the widgets.
+const LIST_INSET = 12
+const LIST_MIN_WIDTH = 160
+const LIST_MAX_WIDTH = 400
+const LIST_WIDTH_KEY = 'mqttx_dashboard_list_width'
+
+const clampListWidth = (width: number) => Math.min(LIST_MAX_WIDTH, Math.max(LIST_MIN_WIDTH, width))
+
+const readListWidth = (): number => {
+  try {
+    const width = Number(window.localStorage.getItem(LIST_WIDTH_KEY))
+    return width ? clampListWidth(width) : 220
+  } catch (e) {
+    return 220
+  }
+}
 
 @Component({
   components: {
     DashboardsList,
     DashboardHeader,
     DashboardContent,
+    MyDialog,
   },
 })
 export default class Dashboards extends Vue {
-  private showDashboardsList: boolean = true
-  private isAddingWidget: boolean = false
+  private showDashboardsList = true
+  private listWidth = readListWidth()
+  private resizing = false
+  private stopResizing: (() => void) | null = null
+  private showCreateDialog = false
+  private newDashboard = { name: '', description: '' }
+  private isAddingWidget = false
   private editingWidget: WidgetModel | null = null
 
   // === CONSOLIDATED LOADING STATE ===
   private loadingState = {
-    dashboards: false,
     widgets: false,
     initializing: false,
   }
@@ -91,10 +145,31 @@ export default class Dashboards extends Vue {
   private selectedDashboardId: string | null = null
   private dashboardWidgets: WidgetModel[] = []
 
-  private isSelectingDashboard: boolean = false
+  private isSelectingDashboard = false
   private timeRange: [string, string] = [time.getDateBefore(24 * 60), time.getNowDate()]
-  private timeRangeType: 'live' | 'static' = 'static'
+  private timeRangeType: 'live' | 'static' = 'live'
   private duration: number = 24 * 60
+
+  get listOffset(): number {
+    return LIST_INSET + this.listWidth
+  }
+
+  private startResize(event: MouseEvent): void {
+    const startWidth = this.listWidth
+    this.resizing = true
+    this.stopResizing = trackDrag(
+      event,
+      (dx) => (this.listWidth = clampListWidth(startWidth + dx)),
+      () => {
+        this.resizing = false
+        try {
+          window.localStorage.setItem(LIST_WIDTH_KEY, String(this.listWidth))
+        } catch (e) {
+          this.$log?.error?.((e as Error).toString())
+        }
+      },
+    )
+  }
 
   get isEmpty(): boolean {
     return this.dashboards.length === 0
@@ -120,6 +195,14 @@ export default class Dashboards extends Vue {
 
   async mounted() {
     await this.initializeComponent()
+    globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
+  }
+
+  /** The agent changed a dashboard or widget: reload the list and the current dashboard */
+  private async onAgentDataChanged({ domain }: AgentDataChangedPayload) {
+    if (domain !== 'dashboards') return
+    await this.refreshDashboards()
+    await this.loadCurrentDashboardWidgets()
   }
 
   private async initializeComponent(): Promise<void> {
@@ -133,24 +216,18 @@ export default class Dashboards extends Vue {
     }
   }
 
-  private handleError(error: Error, context: string, showUser: boolean = true): void {
-    console.error(`[DASHBOARDS-${context}] Error:`, error)
-    this.$log?.error?.(error.toString())
-    if (showUser) {
-      this.$message.error(`${context} failed: ${error.message}`)
-    }
+  private handleError(error: Error, context: string): void {
+    this.$log?.error?.(`[DASHBOARDS-${context}] ${error.toString()}`)
+    this.$message.error(`${context} failed: ${error.message}`)
   }
 
   private async loadDashboards(): Promise<void> {
-    this.loadingState.dashboards = true
     try {
       const { dashboardService } = useServices()
       this.dashboards = await dashboardService.getAll()
     } catch (error) {
       this.handleError(error as Error, 'Loading dashboards')
       this.dashboards = []
-    } finally {
-      this.loadingState.dashboards = false
     }
   }
 
@@ -186,33 +263,21 @@ export default class Dashboards extends Vue {
     }
   }
 
-  private async refreshData(scope: 'dashboards' | 'widgets' | 'all' = 'all'): Promise<void> {
-    const promises: Promise<void>[] = []
+  /** Reloads the dashboard list and keeps the current selection in sync. */
+  private async refreshDashboards(): Promise<void> {
+    await this.loadDashboards()
 
-    if (scope === 'dashboards' || scope === 'all') {
-      promises.push(this.loadDashboards())
-    }
-
-    if (scope === 'widgets' || scope === 'all') {
-      promises.push(this.loadCurrentDashboardWidgets())
-    }
-
-    await Promise.all(promises)
-
-    // Update selected dashboard reference if dashboards were refreshed
-    if (scope === 'dashboards' || scope === 'all') {
-      if (this.selectedDashboardId) {
-        const found = this.dashboards.find((d) => d.id === this.selectedDashboardId)
-        if (found) {
-          this.selectedDashboard = found
-        } else {
-          this.clearDashboardSelection()
-        }
+    if (this.selectedDashboardId) {
+      const found = this.dashboards.find((d) => d.id === this.selectedDashboardId)
+      if (found) {
+        this.selectedDashboard = found
+      } else {
+        this.clearDashboardSelection()
       }
     }
   }
 
-  private setSelectedDashboard(dashboard: DashboardModel, persist: boolean = true): void {
+  private setSelectedDashboard(dashboard: DashboardModel, persist = true): void {
     this.selectedDashboard = dashboard
     this.selectedDashboardId = dashboard.id || null
 
@@ -231,32 +296,16 @@ export default class Dashboards extends Vue {
     this.clearPersistedDashboardId()
   }
 
-  private async selectDashboard(
-    dashboard: DashboardModel | string,
-    options: { persist?: boolean; skipConfirmation?: boolean } = {},
-  ): Promise<void> {
+  private async selectDashboard(dashboard: DashboardModel): Promise<void> {
     if (this.isSelectingDashboard) return
     this.isSelectingDashboard = true
 
     try {
-      // Handle string ID by finding the dashboard
-      const targetDashboard =
-        typeof dashboard === 'string' ? this.dashboards.find((d) => d.id === dashboard) : dashboard
-
-      if (!targetDashboard) {
-        this.handleError(new Error('Dashboard not found'), 'Dashboard selection', false)
-        return
-      }
-
-      this.setSelectedDashboard(targetDashboard, options.persist)
+      this.setSelectedDashboard(dashboard)
       await this.loadCurrentDashboardWidgets()
     } finally {
       this.isSelectingDashboard = false
     }
-  }
-
-  private async selectDashboardById(id: string): Promise<void> {
-    await this.selectDashboard(id)
   }
 
   private getPersistedDashboardId(): string | null {
@@ -300,17 +349,19 @@ export default class Dashboards extends Vue {
       const success = await dashboardService.updateOrders(orderUpdates)
       if (!success) {
         this.$message.error(String(this.$t('viewer.failedToSaveDashboardOrder')))
-        await this.refreshData('dashboards')
+        await this.refreshDashboards()
       }
     } catch (error) {
-      console.error('Error updating dashboard order:', error)
+      this.$log?.error?.(`[DASHBOARDS-order] ${(error as Error).toString()}`)
       this.$message.error(String(this.$t('viewer.failedToSaveDashboardOrder')))
-      await this.refreshData('dashboards')
+      await this.refreshDashboards()
     }
   }
 
   private onEditDashboardFromList(dashboard: DashboardModel): void {
     this.setSelectedDashboard(dashboard)
+    // The header holds the rename form; wait for it to receive the selection
+    this.$nextTick(() => (this.$refs.header as any).toEditDashboard())
   }
 
   private async onDeleteDashboardFromList(dashboard: DashboardModel): Promise<void> {
@@ -348,9 +399,8 @@ export default class Dashboards extends Vue {
 
     if (result?.id) {
       this.$message.success(String(this.$t('common.saveSuccess') || 'Saved'))
-      await this.refreshData('dashboards')
+      await this.refreshDashboards()
       await this.selectDashboard(result)
-      this.notifyDashboardsList('upsert', result, true)
     } else {
       this.$message.error(String(this.$t('common.savefailed') || 'Save failed'))
     }
@@ -362,7 +412,7 @@ export default class Dashboards extends Vue {
 
     if (deleted) {
       this.$message.success(String(this.$t('common.deleteSuccess') || 'Deleted'))
-      await this.refreshData('dashboards')
+      await this.refreshDashboards()
 
       if (this.isEmpty) {
         this.clearDashboardSelection()
@@ -371,13 +421,6 @@ export default class Dashboards extends Vue {
       }
     } else {
       this.$message.error(String(this.$t('common.deletefailed') || 'Delete failed'))
-    }
-  }
-
-  private notifyDashboardsList(action: string, dashboard: DashboardModel, selectAfter: boolean = false): void {
-    const listRef = this.$refs.dashboardsList as InstanceType<typeof DashboardsList>
-    if (listRef?.upsertDashboard) {
-      listRef.upsertDashboard(dashboard, selectAfter)
     }
   }
 
@@ -473,7 +516,7 @@ export default class Dashboards extends Vue {
     this.schedulePersistLayout()
   }
 
-  private schedulePersistLayout(delayMs: number = 500): void {
+  private schedulePersistLayout(delayMs = 500): void {
     if (this.layoutSaveTimer) {
       window.clearTimeout(this.layoutSaveTimer)
       this.layoutSaveTimer = null
@@ -518,6 +561,8 @@ export default class Dashboards extends Vue {
   }
 
   beforeDestroy() {
+    globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
+    this.stopResizing?.()
     if (this.layoutSaveTimer) {
       window.clearTimeout(this.layoutSaveTimer)
       this.layoutSaveTimer = null
@@ -573,9 +618,10 @@ export default class Dashboards extends Vue {
         this.timeRange = settings.timeRange || [time.getDateBefore(24 * 60), time.getNowDate()]
       }
     } else {
-      // Only set defaults if no settings exist
+      // Only set defaults if no settings exist. The range is the last 24 hours, which is a live window
+      // (the time range shortcuts all set live mode), so new messages keep updating the widgets.
       this.timeRange = [time.getDateBefore(24 * 60), time.getNowDate()]
-      this.timeRangeType = 'static'
+      this.timeRangeType = 'live'
       this.duration = 24 * 60
     }
   }
@@ -601,7 +647,7 @@ export default class Dashboards extends Vue {
 
       this.selectedDashboard.globalSettings = globalSettings
     } catch (error) {
-      console.error('Failed to save time range settings:', error)
+      this.$log?.error?.(`[DASHBOARDS-time-range] ${(error as Error).toString()}`)
       this.$message.error(String(this.$t('viewer.failedToSaveTimeRangeSettings')))
     }
   }
@@ -612,7 +658,18 @@ export default class Dashboards extends Vue {
   }
 
   private toCreateDashboard() {
-    ;(this.$refs.header as any).toCreateDashboard()
+    this.showCreateDialog = true
+  }
+
+  private focusNewDashboardName() {
+    // The dialog renders its body on open
+    this.$nextTick(() => (this.$refs.newDashboardName as any)?.focus())
+  }
+
+  private async createDashboard() {
+    if (!this.newDashboard.name.trim()) return
+    await this.saveDashboard(this.newDashboard)
+    this.showCreateDialog = false
   }
 
   private cancelAdd() {
@@ -628,21 +685,60 @@ export default class Dashboards extends Vue {
 
 .dashboards {
   position: relative;
-  height: calc(100vh - 100px);
+  // Same height as the Topics Tree cards
+  height: var(--view-content-height);
   overflow: hidden;
-  margin: -14px 0 0 -14px;
+  // Widgets keep a 12px inset (the grid margin); pulling the area out by the
+  // same amount lines them up with the tabs and the other Viewer pages.
+  margin: 0 -12px;
   .dashboards-left-panel {
     position: absolute;
-    width: 230px;
-    height: 100%;
-    left: 0;
+    left: 12px;
     top: 0;
-    bottom: 0;
-    overflow-x: hidden;
+    bottom: 12px;
+    overflow: hidden;
     z-index: 1000;
-    border-right: 1px solid var(--color-border-default);
-    background-color: var(--color-bg-primary);
+    border: 1px solid var(--color-border-default);
+    border-radius: 4px;
+    background-color: var(--color-bg-normal);
     transition: all 0.3s ease-in-out;
+  }
+
+  .dashboards-list-resizer {
+    position: absolute;
+    top: 0;
+    bottom: 12px;
+    width: 12px;
+    z-index: 1001;
+    cursor: col-resize;
+
+    &::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 5px;
+      width: 2px;
+      border-radius: 1px;
+      background: transparent;
+      transition: background-color 0.15s ease;
+    }
+  }
+
+  .dashboards-list-resizer:hover::after,
+  &.is-resizing .dashboards-list-resizer::after {
+    background: var(--color-main-green);
+  }
+
+  &.is-resizing {
+    cursor: col-resize;
+    user-select: none;
+
+    .dashboards-left-panel,
+    .dashboard-header,
+    .dashboards-view {
+      transition: none;
+    }
   }
 
   .slide-enter-active,

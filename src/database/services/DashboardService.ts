@@ -12,7 +12,7 @@ import time from '@/utils/time'
 @Service()
 export default class DashboardService {
   constructor(
-    // @ts-ignore
+    // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(DashboardEntity)
     private dashboardRepository: Repository<DashboardEntity>,
   ) {}
@@ -131,23 +131,16 @@ export default class DashboardService {
   }
 
   /**
-   * Retrieves all dashboards (or a specific one if id is provided), including their widgets.
-   * Results are ordered by orderId (or fallback), then by creation time.
-   * @param id - (Optional) The dashboard ID to filter by.
-   * @returns An array of DashboardModels.
+   * Gets every dashboard with its widgets in one query, ordered like the dashboard list
+   * (by orderId, unordered last, then by creation time). Used by the Agent's list_dashboards tool.
    */
-  public async cascadeGetAll(id?: string): Promise<DashboardModel[]> {
-    const qb = this.dashboardRepository
+  public async cascadeGetAll(): Promise<DashboardModel[]> {
+    const entities = await this.dashboardRepository
       .createQueryBuilder('db')
       .leftJoinAndSelect('db.widgets', 'wg')
       .orderBy('COALESCE(db.orderId, 999999)', 'ASC')
       .addOrderBy('db.createAt', 'ASC')
-
-    if (id) {
-      qb.where('db.id = :id', { id })
-    }
-
-    const entities = await qb.getMany()
+      .getMany()
     return entities.map((e) => DashboardService.entityToModel(e))
   }
 

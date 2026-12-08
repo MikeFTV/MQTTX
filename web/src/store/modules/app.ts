@@ -18,6 +18,8 @@ const TOGGLE_ADVANCED_VISIBLE = 'TOGGLE_ADVANCED_VISIBLE'
 const CHANGE_ALL_CONNECTIONS = 'CHANGE_ALL_CONNECTIONS'
 const TOGGLE_MULTI_TOPICS = 'TOGGLE_MULTI_TOPICS'
 const TOGGLE_TOPIC_WHITESPACE_DETECTION = 'TOGGLE_TOPIC_WHITESPACE_DETECTION'
+const TOGGLE_DECOMPRESS_GZIP = 'TOGGLE_DECOMPRESS_GZIP'
+const TOGGLE_SHOW_CONNECTION_LIST = 'TOGGLE_SHOW_CONNECTION_LIST'
 
 const stateRecord: App = loadSettings()
 
@@ -31,6 +33,7 @@ const app = {
     autoScrollInterval: stateRecord.autoScrollInterval,
     multiTopics: stateRecord.multiTopics,
     topicWhitespaceDetection: stateRecord.topicWhitespaceDetection || false,
+    decompressGzip: stateRecord.decompressGzip || false,
     maxReconnectTimes: stateRecord.maxReconnectTimes || 10,
     showClientInfo: {},
     unreadMessageCount: {},
@@ -38,6 +41,7 @@ const app = {
     advancedVisible: true,
     willMessageVisible: true,
     allConnections: [],
+    showConnectionList: stateRecord.showConnectionList ?? true,
   },
   mutations: {
     [TOGGLE_THEME](state: App, currentTheme: Theme) {
@@ -64,6 +68,9 @@ const app = {
     [TOGGLE_TOPIC_WHITESPACE_DETECTION](state: App, topicWhitespaceDetection: boolean) {
       state.topicWhitespaceDetection = topicWhitespaceDetection
     },
+    [TOGGLE_DECOMPRESS_GZIP](state: App, decompressGzip: boolean) {
+      state.decompressGzip = decompressGzip
+    },
     [SET_MAX_RECONNECT_TIMES](state: App, maxReconnectTimes: number) {
       state.maxReconnectTimes = maxReconnectTimes
     },
@@ -87,7 +94,10 @@ const app = {
       delete state.showClientInfo[id]
     },
     [CHANGE_SUBSCRIPTIONS](state: App, payload: Subscriptions) {
-      state.activeConnection[payload.id].subscriptions = payload.subscriptions
+      // A connection that has not connected yet has no activeConnection entry
+      if (state.activeConnection[payload.id]) {
+        state.activeConnection[payload.id].subscriptions = payload.subscriptions
+      }
     },
     [SHOW_CLIENT_INFO](state: App, payload: ClientInfo) {
       state.showClientInfo[payload.id] = payload.showClientInfo
@@ -114,6 +124,9 @@ const app = {
     },
     [CHANGE_ALL_CONNECTIONS](state: App, allConnections: ConnectionModel[] | []) {
       state.allConnections = allConnections
+    },
+    [TOGGLE_SHOW_CONNECTION_LIST](state: App, showConnectionList: boolean) {
+      state.showConnectionList = showConnectionList
     },
   },
   actions: {
@@ -149,6 +162,10 @@ const app = {
       setSettings('settings.topicWhitespaceDetection', payload.topicWhitespaceDetection)
       commit(TOGGLE_TOPIC_WHITESPACE_DETECTION, payload.topicWhitespaceDetection)
     },
+    TOGGLE_DECOMPRESS_GZIP({ commit }: any, payload: App) {
+      setSettings('settings.decompressGzip', payload.decompressGzip)
+      commit(TOGGLE_DECOMPRESS_GZIP, payload.decompressGzip)
+    },
     SET_MAX_RECONNECT_TIMES({ commit }: any, payload: App) {
       setSettings('settings.maxReconnectTimes', payload.maxReconnectTimes)
       commit(SET_MAX_RECONNECT_TIMES, payload.maxReconnectTimes)
@@ -176,6 +193,10 @@ const app = {
     },
     CHANGE_ALL_CONNECTIONS({ commit }: any, payload: App) {
       commit(CHANGE_ALL_CONNECTIONS, payload.allConnections)
+    },
+    TOGGLE_SHOW_CONNECTION_LIST({ commit }: any, payload: App) {
+      setSettings('settings.showConnectionList', payload.showConnectionList)
+      commit(TOGGLE_SHOW_CONNECTION_LIST, payload.showConnectionList)
     },
   },
 }

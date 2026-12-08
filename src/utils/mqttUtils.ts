@@ -3,40 +3,15 @@ import Store from '@/store'
 import { getClientId } from '@/utils/idGenerator'
 import time from '@/utils/time'
 import { getSSLFile } from '@/utils/getFiles'
-import _ from 'lodash'
 import { ScramAuth } from '@/utils/scramAuth'
 import { setupScramAuth, setupAuthHandler } from '@/utils/scramUtils'
+import { setMQTT5Properties, setWillMQTT5Properties } from '@/utils/mqtt5Properties'
+import { encodePayloadByType } from '@/utils/payloadEncoder'
+import { mqttVersionDict } from '@/utils/constant'
 
-export const setMQTT5Properties = ({ clean, properties: option }: ConnectionModel) => {
-  if (option === undefined) {
-    return undefined
-  }
-  const properties: ClientPropertiesModel = _.cloneDeep(option)
-  if (properties.sessionExpiryInterval === null && !clean) {
-    /**
-      Clean Start set True and Session Expiry Interval set 0, the server MUST delete any Session State it holds for the Client
-      Clean Start set False and Session Expiry Interval set 0xFFFFFFFF, the server MUST NOT delete any Session State it holds for the Client
-      Non-standard usage, user-friendly only, remember that Clean Start needs to be used with sessionExpiryInterval In MQTT 5.0
-    **/
-    properties.sessionExpiryInterval = parseInt('0xFFFFFFFF', 16)
-  }
-  return Object.fromEntries(Object.entries(properties).filter(([_, v]) => v !== null && v !== undefined))
-}
-
-export const setWillMQTT5Properties = (option: WillPropertiesModel) => {
-  if (option === undefined) {
-    return undefined
-  }
-  const properties: WillPropertiesModel = _.cloneDeep(option)
-  return Object.fromEntries(Object.entries(properties).filter(([_, v]) => v !== null && v !== undefined))
-}
+export { setMQTT5Properties, setWillMQTT5Properties }
 
 export const getClientOptions = (record: ConnectionModel): IClientOptions => {
-  const mqttVersionDict = {
-    '3.1': 3,
-    '3.1.1': 4,
-    '5.0': 5,
-  }
   const {
     clientId,
     username,
@@ -54,7 +29,7 @@ export const getClientOptions = (record: ConnectionModel): IClientOptions => {
     ALPNProtocols,
     clientIdWithTime,
   } = record
-  const protocolVersion = mqttVersionDict[mqttVersion as '3.1' | '3.1.1' | '5.0']
+  const protocolVersion = mqttVersionDict[mqttVersion]
 
   const options: IClientOptions = {
     clientId,
@@ -111,9 +86,23 @@ export const getClientOptions = (record: ConnectionModel): IClientOptions => {
   }
   // Will Message
   if (will) {
-    const { lastWillTopic: topic, lastWillPayload: payload, lastWillQos: qos, lastWillRetain: retain } = will
+    const {
+      lastWillTopic: topic,
+      lastWillPayload: payload,
+      lastWillPayloadType: payloadType = 'Plaintext',
+      lastWillQos: qos,
+      lastWillRetain: retain,
+    } = will
     if (topic) {
-      options.will = { topic, payload, qos: qos as QoS, retain }
+      // Encode the payload the same way the publish box does.
+      // The form already validates it; if encoding still fails, send the raw text.
+      let willPayload: Buffer | string = payload
+      try {
+        willPayload = encodePayloadByType(payload, payloadType)
+      } catch (error) {
+        willPayload = payload
+      }
+      options.will = { topic, payload: willPayload, qos: qos as QoS, retain }
       if (protocolVersion === 5) {
         const { properties } = will
         if (properties) {
@@ -215,6 +204,7 @@ export const getDefaultRecord = (): ConnectionModel => {
     will: {
       lastWillTopic: '',
       lastWillPayload: '',
+      lastWillPayloadType: 'Plaintext',
       lastWillQos: 0,
       lastWillRetain: false,
       properties: {

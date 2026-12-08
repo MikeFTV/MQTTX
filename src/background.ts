@@ -11,6 +11,7 @@ import { getCurrentLang } from './main/updateChecker'
 import getMenuTemplate from './main/getMenuTemplate'
 import newWindow from './main/newWindow'
 import installCLI from './main/installCLI'
+import { isAllowedExternalUrl } from './main/externalUrl'
 import { onSystemThemeChanged } from './main/systemTheme'
 import useConnection, { initOptionModel } from '@/database/useConnection'
 import useServices from '@/database/useServices'
@@ -19,6 +20,9 @@ import ORMConfig from './database/database.config'
 import version from '@/version'
 import { initialize } from '@electron/remote/main'
 import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager'
+import { getEnableHardwareAccelerationSetting } from '@/utils/settings'
+import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
+import { initializeCloud } from './main/cloud'
 
 /**
  * Fix the PATH environment variable in packaged Electron apps
@@ -42,9 +46,25 @@ const Store = require('electron-store')
 const electronStore = new Store()
 let theme: Theme = 'light'
 let syncOsTheme = false
-let autoCheckUpdate: boolean = true
+let autoCheckUpdate = true
 const isDevelopment: boolean = process.env.NODE_ENV !== 'production'
 const isMac: boolean = process.platform === 'darwin'
+
+const getHardwareAccelerationSetting = (): boolean => {
+  return getEnableHardwareAccelerationSetting(electronStore)
+}
+
+const enableHardwareAccelerationBySetting = getHardwareAccelerationSetting()
+
+// Hardware acceleration must be configured before the app is ready, so this
+// setting is read from electron-store instead of the database settings table.
+// Call app.disableHardwareAcceleration() when enableHardwareAcceleration is false
+if (!enableHardwareAccelerationBySetting) {
+  app.disableHardwareAcceleration()
+  console.log('[GPU] Hardware acceleration disabled')
+} else {
+  console.log('[GPU] Hardware acceleration enabled')
+}
 
 // Keep a global reference of the window object, if you don't, the window will
 // be closed automatically when the JavaScript object is garbage collected.
@@ -160,6 +180,8 @@ function handleIpcMessages() {
       installCLI(win)
     }
   })
+  ipcMain.handle('apiKey:encrypt', (_, plain: string) => encryptAPIKey(plain))
+  ipcMain.handle('apiKey:decrypt', (_, stored: string) => decryptAPIKey(stored))
   // Initialize MCP handlers
   initMCPHandlers()
 }
@@ -201,11 +223,22 @@ async function createWindow() {
     const { settingService } = useServices()
     await settingService.set()
     const setting = await settingService.get()
+    let storedAPIKey = setting?.openAIAPIKey
+    try {
+      const migrated = storedAPIKey ? migrateAPIKey(storedAPIKey) : null
+      if (migrated) {
+        await settingService.update({ openAIAPIKey: migrated })
+        storedAPIKey = migrated
+      }
+    } catch (migrationError) {
+      // A keychain failure must not block startup; the legacy value stays readable
+      console.warn('[Settings] Failed to migrate the AI API key to safeStorage:', migrationError)
+    }
     if (setting) {
       theme = setting.currentTheme
       autoCheckUpdate = setting.autoCheck
       syncOsTheme = setting.syncOsTheme
-      //@ts-ignore
+      //@ts-ignore - global.sharedData is attached at runtime during app init
       global.sharedData = {
         currentTheme: setting.currentTheme,
         currentLang: setting.currentLang,
@@ -215,25 +248,29 @@ async function createWindow() {
         syncOsTheme: setting.syncOsTheme,
         multiTopics: setting.multiTopics,
         jsonHighlight: setting.jsonHighlight,
-        enableCopilot: setting.enableCopilot,
+        enableAgent: setting.enableAgent,
         openAIAPIHost: setting.openAIAPIHost,
-        openAIAPIKey: setting.openAIAPIKey,
+        openAIAPIKey: storedAPIKey,
         model: setting.model,
         logLevel: setting.logLevel,
         ignoreQoS0Message: setting.ignoreQoS0Message,
         topicWhitespaceDetection: electronStore.get('settings.topicWhitespaceDetection', false),
+        decompressGzip: electronStore.get('settings.decompressGzip', false),
+        enableHardwareAcceleration: enableHardwareAccelerationBySetting,
       }
     }
   } catch (error) {
     const err = error as unknown as Error
     console.error('ConnectionInit error:', err.toString())
-    //@ts-ignore
+    //@ts-ignore - global.sharedData is attached at runtime during app init
     global.sharedData = {
       connectDatabaseFailMessage: err.message,
       currentTheme: 'light',
       currentLang: 'en',
       syncOsTheme: false,
       topicWhitespaceDetection: electronStore.get('settings.topicWhitespaceDetection', false),
+      decompressGzip: electronStore.get('settings.decompressGzip', false),
+      enableHardwareAcceleration: enableHardwareAccelerationBySetting,
     }
   }
   // Create the browser window.
@@ -244,10 +281,11 @@ async function createWindow() {
       webSecurity: false,
       nodeIntegration: true,
       contextIsolation: false,
+      backgroundThrottling: false,
     },
     titleBarStyle: isMac ? 'hidden' : 'default',
     backgroundColor: theme === 'dark' ? '#232323' : theme === 'night' ? '#212328' : '#ffffff',
-    icon: `${__static}/app.ico`,
+    icon: `${__static}/icons/${process.platform === 'win32' ? 'app.ico' : '512x512.png'}`,
   })
 
   initialize()
@@ -260,13 +298,13 @@ async function createWindow() {
 
   // Theme change
   onSystemThemeChanged(async (theme) => {
-    // @ts-ignore
+    // @ts-ignore - global.sharedData is attached at runtime during app init
     if (global.sharedData.syncOsTheme) {
       win?.webContents.send('setting', 'theme', theme)
     }
   })
   // Menu Manger
-  // @ts-ignore
+  // @ts-ignore - global.sharedData is attached at runtime during app init
   const templateMenu = getMenuTemplate(win, global.sharedData.currentLang)
   menu = Menu.buildFromTemplate(templateMenu)
   Menu.setApplicationMenu(menu)
@@ -314,6 +352,7 @@ async function createWindow() {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.on('ready', async () => {
+  initializeCloud()
   // Install Vue Devtools on development mode
   if (isDevelopment && !process.env.IS_TEST) {
     try {
@@ -347,24 +386,27 @@ app.on('activate', () => {
 // Disabled create new window
 app.on('web-contents-created', (event, contents) => {
   contents.setWindowOpenHandler(({ url }) => {
-    // Add URL validation to allow only specific domains
-    const validDomains = ['mqttx.app', 'github.com', 'emqx.io', 'emqx.com']
-    try {
-      const urlObj = new URL(url)
-      const hostname = urlObj.hostname
-      // Check if the domain is allowed
-      const isValidDomain = validDomains.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`))
-
-      if (isValidDomain) {
-        shell.openExternal(url)
-      } else {
-        console.log(`Blocked opening of unsafe URL: ${url}`)
-      }
-    } catch (error) {
-      console.error('Invalid URL:', url)
+    if (isAllowedExternalUrl(url)) {
+      shell.openExternal(url)
+    } else {
+      console.log(`Blocked opening of unsafe URL: ${url}`)
     }
 
     return { action: 'deny' }
+  })
+
+  // Only same-document (hash) navigation stays in the app window
+  contents.on('will-navigate', (event, url) => {
+    if (url.split('#')[0] === contents.getURL().split('#')[0]) {
+      return
+    }
+
+    event.preventDefault()
+    if (isAllowedExternalUrl(url)) {
+      shell.openExternal(url)
+    } else {
+      console.log(`Blocked navigation to unsafe URL: ${url}`)
+    }
   })
 })
 

@@ -19,9 +19,9 @@
       <template v-else>
         <EmptyPage
           v-if="isEmpty && !oper"
-          name="connections.svg"
           :btn-title="$t('connections.newConnections')"
           :click-method="toCreateConnection"
+          @quick-connect="quickConnect"
         />
         <template v-else>
           <ConnectionForm v-if="oper" ref="connectionForm" :oper="oper" @connect="onConnect" @refresh="loadData" />
@@ -47,6 +47,7 @@ import ConnectionsDetail from './ConnectionsDetail.vue'
 import ConnectionForm from './ConnectionForm.vue'
 import useServices from '@/database/useServices'
 import { getDefaultRecord } from '@/utils/mqttUtils'
+import time from '@/utils/time'
 
 @Component({
   components: {
@@ -60,14 +61,16 @@ export default class Connections extends Vue {
   @Getter('showConnectionList') private showConnectionList!: boolean
 
   @Action('SET_CURRENT_CONNECTION_ID') private setCurrentConnectionId!: (id: string) => void
+  @Action('CHANGE_ACTIVE_CONNECTION') private changeActiveConnection!: (payload: Client) => void
   @Action('SET_DATABASE_FAIL_MESSAGE') private setDatabaseFailMessage!: ({
     connectDatabaseFailMessage,
   }: {
     connectDatabaseFailMessage: string
   }) => void
 
-  private isEmpty: boolean = false
-  private isLoadingData: boolean = false
+  private isEmpty = false
+  private isLoadingData = false
+  private isQuickConnecting = false
   public currentConnection: ConnectionModel = { ...getDefaultRecord() }
 
   @Watch('$route.params.id')
@@ -92,6 +95,12 @@ export default class Connections extends Vue {
           connectionsDetailRef.setMessageListHeight()
         }
       }, 500)
+    } else if (val === 'edit') {
+      // Stop reconnecting with the old config while the connection is being edited
+      const connectionsDetailRef: ConnectionsDetail | undefined = this.$refs.connectionsDetail as ConnectionsDetail
+      if (connectionsDetailRef !== undefined) {
+        connectionsDetailRef.forceStopToReconnect()
+      }
     }
   }
 
@@ -115,11 +124,7 @@ export default class Connections extends Vue {
     }
   }
 
-  private async loadData(
-    shouldLoadLatest: boolean = false,
-    firstLoad: boolean = false,
-    callback?: () => {},
-  ): Promise<void> {
+  private async loadData(shouldLoadLatest = false, firstLoad = false, callback?: () => void): Promise<void> {
     try {
       if (firstLoad) {
         this.isLoadingData = true
@@ -154,6 +159,35 @@ export default class Connections extends Vue {
 
   private toCreateConnection() {
     this.$router.push({ path: '/recent_connections/0?oper=create' })
+  }
+
+  private async quickConnect() {
+    if (this.isQuickConnecting) {
+      return
+    }
+    this.isQuickConnecting = true
+    try {
+      const { connectionService } = useServices()
+      const now = time.getNowDate()
+      const res = await connectionService.create({
+        ...getDefaultRecord(),
+        name: 'broker.emqx.io',
+        parentId: null,
+        createAt: now,
+        updateAt: now,
+      })
+      if (!res?.id) {
+        throw new Error('no connection id returned')
+      }
+      this.changeActiveConnection({ id: res.id, client: { connected: false } })
+      this.$router.push(`/recent_connections/${res.id}`)
+      this.onConnect()
+    } catch (error) {
+      this.$message.error(this.$tc('common.createfailed'))
+      this.$log.error(`Failed to create a connection for the public broker: ${error}`)
+    } finally {
+      this.isQuickConnecting = false
+    }
   }
 
   private async onConnect() {

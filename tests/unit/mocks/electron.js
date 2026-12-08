@@ -1,5 +1,17 @@
 // Simple Electron mock for testing environment
 module.exports = {
+  BrowserWindow: {
+    fromWebContents: () => null,
+  },
+  getGlobal: () => ({}),
+  nativeTheme: {
+    shouldUseDarkColors: false,
+    on: () => {},
+    removeListener: () => {},
+  },
+  ipcMain: {
+    handle: () => {},
+  },
   ipcRenderer: {
     on: () => {},
     once: () => {},
@@ -23,5 +35,8 @@ module.exports = {
   },
   app: {
     getPath: () => '/mock/path',
+    commandLine: {
+      hasSwitch: () => false,
+    },
   },
 }

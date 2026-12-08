@@ -30,9 +30,9 @@
         </a>
       </div>
       <div>
-        <el-button class="copilot-btn" plain size="mini" @click="toggleShowCopilot">
+        <el-button class="agent-btn" plain size="mini" @click="toggleAgent">
           <i class="iconfont icon-chat"></i>
-          MQTTX Copilot
+          MQTTX Agent
         </el-button>
         <el-button class="upload-btn" size="mini" @click="showImportScript = true">{{ uploadButtonLabel }}</el-button>
         <el-button class="save-btn" type="primary" size="mini" @click="handleSave">{{ $t('common.save') }}</el-button>
@@ -58,12 +58,7 @@
         </el-tooltip>
       </div>
     </div>
-    <div
-      class="editor-container script-editor"
-      :style="{
-        height: '320px',
-      }"
-    >
+    <div class="editor-container script-editor">
       <Editor
         v-if="activeTab === functionTab"
         ref="functionEditor"
@@ -107,12 +102,7 @@
         <el-button class="test-btn" type="outline" size="mini" @click="handleTest">{{ $t('script.test') }}</el-button>
       </el-col>
     </el-row>
-    <div
-      class="editor-container script-editor script-test-input"
-      :style="{
-        height: '160px',
-      }"
-    >
+    <div class="editor-container script-editor script-test-input">
       <Editor
         v-if="activeTab === functionTab"
         :key="3"
@@ -187,26 +177,27 @@ import Editor from '@/components/Editor.vue'
 import MyDialog from '@/components/MyDialog.vue'
 import useServers from '@/database/useServices'
 import ImportScript from '@/components/ImportScript.vue'
-import Copilot from '@/components/ai/Copilot.vue'
+import type AgentPanel from '@/components/agent/AgentPanel.vue'
 import { scriptTest } from '@/utils/scriptTest'
+import { globalEventBus } from '@/utils/globalEventBus'
+import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 
 @Component({
   components: {
     Editor,
     MyDialog,
     ImportScript,
-    Copilot,
   },
 })
 export default class Script extends Vue {
   @Getter('currentScript') private scriptOption!: ScriptState | null
   @Getter('currentTheme') private theme!: Theme
-  @Getter('enableCopilot') private enableCopilot!: boolean
+  @Getter('enableAgent') private enableAgent!: boolean
   // tab change
   private readonly functionTab: 'functionTab' = 'functionTab'
   private readonly schemaTab: 'schemaTab' = 'schemaTab'
   private activeTab: 'functionTab' | 'schemaTab' = this.functionTab
-  private activeTabIndex: number = 0
+  private activeTabIndex = 0
   // script type
   private schemaList: SchemaList[] = [
     { label: 'Protobuf', value: 'protobuf' },
@@ -235,23 +226,23 @@ export default class Script extends Vue {
     }
   }
   // dialog show
-  private showSaveDialog: boolean = false
-  private showImportScript: boolean = false
+  private showSaveDialog = false
+  private showImportScript = false
   // page temp cache
-  private functionEditorValue: string = ''
-  private schemaEditorValue: string = ''
-  private functionInputValue: string = ''
-  private schemaInputValue: string = ''
-  private outputValue: string = ''
-  private tempOutputValue: string = ''
-  private currentScriptId: string = ''
-  private tempScriptId: string = ''
+  private functionEditorValue = ''
+  private schemaEditorValue = ''
+  private functionInputValue = ''
+  private schemaInputValue = ''
+  private outputValue = ''
+  private tempOutputValue = ''
+  private currentScriptId = ''
+  private tempScriptId = ''
   private functionInputType: PayloadType = 'JSON'
   private schemaInputType: PayloadType = 'JSON'
   private functionInputLang = 'json'
   private schemaInputLang = 'json'
   // record content
-  private protoName: string = ''
+  private protoName = ''
   private record: ScriptModel = {
     name: '',
     script: '',
@@ -345,6 +336,16 @@ message Person {
     this.functionInputValue = this.defaultFunction[this.currentFunction].input
     this.schemaInputValue = this.defaultSchema[this.currentSchema].input
     this.loadData()
+    globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
+  }
+
+  /** The agent created, changed or deleted a script: reload the list */
+  private onAgentDataChanged({ domain }: AgentDataChangedPayload) {
+    if (domain === 'scripts') this.loadData()
+  }
+
+  private beforeDestroy() {
+    globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
   }
 
   private handleTabClick(e: any) {
@@ -591,10 +592,11 @@ message Person {
     return null
   }
 
-  private toggleShowCopilot(show: boolean = true) {
-    const copilotRef = this.getAncestorRef('copilot') as Copilot
-    copilotRef.showCopilot = show
-    return copilotRef
+  private toggleAgent(show = true) {
+    const agentRef = this.getAncestorRef('agent') as AgentPanel
+    if (show) agentRef.open('float')
+    else agentRef.closePanel()
+    return agentRef
   }
 }
 </script>
@@ -605,6 +607,8 @@ message Person {
 .script-view {
   position: relative;
   padding: 0 16px;
+  display: flex;
+  flex-direction: column;
   .titlebar {
     .el-badge__content {
       height: 20px;
@@ -636,7 +640,7 @@ message Person {
       top: 3px;
       font-weight: bold;
     }
-    .copilot-btn {
+    .agent-btn {
       background: var(--color-bg-normal);
       border: 1px solid var(--color-border-default);
       color: var(--color-text-default);
@@ -671,6 +675,8 @@ message Person {
     }
   }
   .script-editor {
+    flex: 2 1 0;
+    min-height: 320px;
     background: var(--color-bg-normal);
     border: 1px solid var(--color-border-default);
     padding: 10px 1px 1px 1px;
@@ -691,7 +697,9 @@ message Person {
       border: 1px solid var(--color-border-default);
     }
   }
-  .script-test-input {
+  .script-editor.script-test-input {
+    flex: 1 1 0;
+    min-height: 160px;
     border-bottom-left-radius: 0px;
     border-bottom-right-radius: 0px;
   }
